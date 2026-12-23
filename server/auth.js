@@ -1,4 +1,5 @@
 import { handleGoogleIntegrationRequest, saveGoogleOAuthConnection } from "./google-integration.js";
+import { ensureFreeGrantClaim } from "./account-deletion.js";
 
 const SESSION_COOKIE = "__Host-orgarank_session";
 const OAUTH_STATE_COOKIE = "__Host-orgarank_oauth_state";
@@ -123,7 +124,7 @@ async function readSession(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Date.now();
   const session = await env.DB.prepare(
-    `SELECT u.id, u.email, u.display_name, u.avatar_url
+    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.google_sub
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?
@@ -133,6 +134,8 @@ async function readSession(request, env) {
   ).bind(tokenHash, now).first();
 
   if (!session) return null;
+
+  const grantEligibility = await ensureFreeGrantClaim(env, session.google_sub, new Date(now).toISOString());
 
   await env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?")
     .bind(new Date(now).toISOString(), tokenHash).run();
@@ -151,6 +154,7 @@ async function readSession(request, env) {
       email: session.email,
       name: session.display_name,
       picture: session.avatar_url,
+      freeGrantEligible: grantEligibility.freeGrantEligible,
     },
     workspaces: membershipResult.results || [],
   };
@@ -391,6 +395,8 @@ async function completeGoogleLogin(request, env) {
     const user = await env.DB.prepare("SELECT id FROM users WHERE google_sub = ? LIMIT 1")
       .bind(claims.sub).first();
     if (!user?.id) throw new Error("user_persistence_failed");
+
+    await ensureFreeGrantClaim(env, claims.sub, nowIso);
 
     const membership = await env.DB.prepare(
       "SELECT workspace_id FROM workspace_memberships WHERE user_id = ? LIMIT 1",
