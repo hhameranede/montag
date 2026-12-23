@@ -349,9 +349,12 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
   }
 
   if (url.pathname === "/api/google/report" && request.method === "GET") {
-    const endDate = url.searchParams.get("endDate") || new Date().toISOString().slice(0, 10);
-    const defaultStart = new Date(Date.now() - 27 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const startDate = url.searchParams.get("startDate") || defaultStart;
+    const defaultEndDate = new Date();
+    defaultEndDate.setUTCDate(defaultEndDate.getUTCDate() - 1);
+    const defaultStartDate = new Date(defaultEndDate);
+    defaultStartDate.setUTCDate(defaultStartDate.getUTCDate() - 27);
+    const endDate = url.searchParams.get("endDate") || defaultEndDate.toISOString().slice(0, 10);
+    const startDate = url.searchParams.get("startDate") || defaultStartDate.toISOString().slice(0, 10);
     const siteUrl = url.searchParams.get("site");
     const ga4PropertyId = url.searchParams.get("property");
     if (!siteUrl || !ga4PropertyId) return json({ error: "google_property_required" }, 400);
