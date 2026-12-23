@@ -268,8 +268,8 @@ export async function validateGoogleInspectionRequest(env, userId, params = {}) 
 
 export async function inspectGoogleUrl(env, userId, params = {}, options = {}) {
   const { siteUrl, target } = await validateGoogleInspectionRequest(env, userId, params);
-  await options.beforeGoogleRequest?.();
   const accessToken = await getAccessToken(env, userId);
+  await options.beforeGoogleRequest?.();
   const payload = await fetchGoogleJson("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", accessToken, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -340,8 +340,8 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
   const periodDays = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000) + 1;
   if (!Number.isInteger(periodDays) || periodDays < 1) throw new Error("invalid_report_date_range");
   if (periodDays > entitlements.maxReportDays) throw new Error("plan_report_range_exceeded");
-  const usage = await beforeGoogleRequest?.();
   const accessToken = await getAccessToken(env, userId);
+  const usage = await beforeGoogleRequest?.();
   const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
   const previousEnd = new Date(Date.parse(`${startDate}T00:00:00Z`) - 86_400_000);
   const previousStart = new Date(previousEnd);
