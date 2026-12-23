@@ -36,7 +36,11 @@ test("scheduled cleanup deletes expired OAuth login states using millisecond exp
   const rateLimitCleanup = batchStatements.find((statement) => statement.sql === "DELETE FROM oauth_start_rate_limits WHERE window_start <= ?");
   assert.equal(rateLimitCleanup.values.length, 1);
   assert.equal(typeof rateLimitCleanup.values[0], "number");
-  assert.equal(batchStatements.length, 5);
+  const sharedReportCleanup = batchStatements.find((statement) => statement.sql === "DELETE FROM shared_reports WHERE expires_at <= ?");
+  assert.ok(sharedReportCleanup, "scheduled batch must remove expired shared reports");
+  assert.equal(sharedReportCleanup.values.length, 1);
+  assert.equal(typeof sharedReportCleanup.values[0], "string");
+  assert.equal(batchStatements.length, 6);
 });
 
 test("scheduled cleanup safely skips when D1 is not configured", async () => {

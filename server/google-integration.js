@@ -3,6 +3,7 @@ import { detectKeywordCannibalization } from "./keyword-cannibalization.js";
 import { detectSearchPerformanceDeclines } from "./search-performance-decline.js";
 import { detectSearchQueryDeclines } from "./search-query-decline.js";
 import { classifySearchIntent } from "./search-intent.js";
+import { joinGscWithGa4LandingPages } from "../src/lib/page-attribution.js";
 import { buildTechnicalSeoAudit } from "./technical-seo-audit.js";
 import { consumeMonthlyQuota, getPlanEntitlements, readMonthlyQuota } from "./plan-entitlements.js";
 
@@ -353,7 +354,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
   const earliestHistoryDate = new Date(Date.now() - 487 * 86_400_000).toISOString().slice(0, 10);
   const comparisonAvailable = previousRange.startDate >= earliestHistoryDate;
   const emptyReport = { rows: [] };
-  const [searchConsole, queryReport, previousQueryReport, pageReport, previousPageReport, queryPageReport, analytics, countryReport, deviceReport] = await Promise.all([
+  const [searchConsole, queryReport, previousQueryReport, pageReport, previousPageReport, queryPageReport, analytics, analyticsLandingReport, countryReport, deviceReport] = await Promise.all([
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -395,6 +396,22 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
         metricAggregations: ["TOTAL"],
       }),
     }),
+    fetchGoogleJson(`https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(ga4PropertyId)}:runReport`, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dateRanges: [{ startDate, endDate }],
+        dimensions: [{ name: "landingPage" }],
+        metrics: [{ name: "sessions" }, { name: "totalUsers" }, { name: "engagementRate" }, { name: "conversions" }],
+        dimensionFilter: {
+          filter: {
+            fieldName: "sessionDefaultChannelGroup",
+            stringFilter: { matchType: "EXACT", value: "Organic Search" },
+          },
+        },
+        limit: String(Math.min(250, entitlements.limits.pageRows || 100)),
+      }),
+    }).catch(() => emptyReport),
     entitlements.features.countryDeviceBreakdown ? fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -455,7 +472,24 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
         engagementRate: Number(row.metricValues?.[2]?.value || 0),
         conversions: Number(row.metricValues?.[3]?.value || 0),
       })),
+      landingPages: (analyticsLandingReport?.rows || []).map((row) => ({
+        path: String(row.dimensionValues?.[0]?.value || ""),
+        sessions: Number(row.metricValues?.[0]?.value || 0),
+        users: Number(row.metricValues?.[1]?.value || 0),
+        engagementRate: Number(row.metricValues?.[2]?.value || 0),
+        conversions: Number(row.metricValues?.[3]?.value || 0),
+      })),
     },
+    pageAttribution: joinGscWithGa4LandingPages({
+      gscPages: toSearchBreakdown(pageReport.rows),
+      ga4LandingPages: (analyticsLandingReport?.rows || []).map((row) => ({
+        path: String(row.dimensionValues?.[0]?.value || ""),
+        sessions: Number(row.metricValues?.[0]?.value || 0),
+        users: Number(row.metricValues?.[1]?.value || 0),
+        engagementRate: Number(row.metricValues?.[2]?.value || 0),
+        conversions: Number(row.metricValues?.[3]?.value || 0),
+      })),
+    }),
     plan: entitlements,
     usage: { reports: usage || null },
     comparisonAvailable,

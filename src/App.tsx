@@ -1,82 +1,432 @@
-import { ArrowIcon, Brand, CheckIcon, GridIcon, PulseIcon, SearchIcon, SparkIcon } from "./components/Brand";
+import { useEffect, useRef, useState } from "react";
+import {
+  AnalyticsIcon,
+  ArrowDownRightIcon,
+  ArrowIcon,
+  ArrowUpIcon,
+  BarChartIcon,
+  Brand,
+  CalendarIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  CompassIcon,
+  GridIcon,
+  InfoIcon,
+  LayersIcon,
+  MenuIcon,
+  PulseIcon,
+  SearchConsoleIcon,
+  ShieldCheckIcon,
+  TargetIcon,
+  TrendingDownIcon,
+  TrendingUpIcon,
+} from "./components/Brand";
 import AuthPage from "./components/AuthPage";
-import { chartPoints, previewMetrics, previewOpportunities } from "./data/preview";
+import SharedReportPage from "./components/SharedReportPage";
+import {
+  AnimatedMetricValue,
+  BeforeAfterShowcase,
+  EditorialFaq,
+  PricingMatrix,
+  ProductTheater,
+  SignalExplorerBento,
+} from "./components/ShowcaseSections";
+import {
+  previewChartsByRange,
+  previewMetricsByRange,
+  previewOpportunities,
+  previewQueries,
+  previewRangeLabels,
+  type PreviewChartPoint,
+  type PreviewOpportunity,
+  type PreviewRange,
+} from "./data/preview";
+
+function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const p0 = points[i === 0 ? i : i - 1];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2 < points.length ? i + 2 : i + 1];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+  return d;
+}
+
+function OpportunityGlyph({ kind }: { kind: PreviewOpportunity["kind"] }) {
+  if (kind === "ctr") return <TrendingUpIcon />;
+  if (kind === "query") return <TargetIcon />;
+  return <TrendingDownIcon />;
+}
 
 function DashboardPreview() {
+  const [activeTab, setActiveTab] = useState<"overview" | "performance" | "opportunities">("overview");
+  const [range, setRange] = useState<PreviewRange>("28d");
+  const [rangeMenuOpen, setRangeMenuOpen] = useState(false);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setRangeMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  const metrics = previewMetricsByRange[range];
+  const chartData = previewChartsByRange[range];
+  const impPoints = chartData.map((p) => ({ x: p.x, y: p.yImp }));
+  const clkPoints = chartData.map((p) => ({ x: p.x, y: p.yClk }));
+  const impPath = buildSmoothPath(impPoints);
+  const clkPath = buildSmoothPath(clkPoints);
+  const areaPath = `${impPath} L 560 152 L 0 152 Z`;
+  const yAxisLabels = range === "7d" ? ["1k", "750", "500", "250", "0"] : range === "90d" ? ["60k", "45k", "30k", "15k", "0"] : ["20k", "15k", "10k", "5k", "0"];
+  const activePoint: PreviewChartPoint | null = hoveredIndex !== null ? chartData[hoveredIndex] ?? null : null;
+
   return (
     <div className="dashboard-frame" aria-label="Illustrative OrgaRank product dashboard preview">
       <div className="dashboard-window-bar">
-        <div className="window-controls" aria-hidden="true"><i /><i /><i /></div>
+        <div className="window-controls" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
         <span className="window-title">workspace.orgarank.tech</span>
-        <span className="window-secure"><span /> Preview</span>
+        <span className="window-secure">Preview mode</span>
       </div>
 
       <div className="dashboard-layout">
-        <aside className="dashboard-sidebar" aria-label="Preview sidebar">
-          <div className="sidebar-brand"><Brand compact /></div>
-          <div className="sidebar-label">WORKSPACE</div>
-          <div className="sidebar-item active"><GridIcon /> Overview</div>
-          <div className="sidebar-item"><SearchIcon /> Search performance</div>
-          <div className="sidebar-item"><PulseIcon /> Opportunities</div>
+        <aside className="dashboard-sidebar" aria-label="Preview navigation">
+          <div className="sidebar-brand">
+            <Brand compact />
+          </div>
+
+          <div className="sidebar-label">Workspace</div>
+          <button
+            type="button"
+            className={`sidebar-item ${activeTab === "overview" ? "active" : ""}`}
+            onClick={() => setActiveTab("overview")}
+          >
+            <GridIcon />
+            <span>Overview</span>
+          </button>
+          <button
+            type="button"
+            className={`sidebar-item ${activeTab === "performance" ? "active" : ""}`}
+            onClick={() => setActiveTab("performance")}
+          >
+            <BarChartIcon />
+            <span>Queries</span>
+          </button>
+          <button
+            type="button"
+            className={`sidebar-item ${activeTab === "opportunities" ? "active" : ""}`}
+            onClick={() => setActiveTab("opportunities")}
+          >
+            <PulseIcon />
+            <span>Opportunities</span>
+          </button>
+
           <div className="sidebar-divider" />
-          <div className="sidebar-label">SOURCES</div>
-          <div className="source-item"><span className="source-g">G</span><span>Search Console</span><span className="source-dot" /></div>
-          <div className="source-item"><span className="source-g">G</span><span>Analytics 4</span><span className="source-dot" /></div>
-          <div className="sidebar-bottom"><span className="avatar">OR</span><span><b>Sample workspace</b><small>Illustrative data</small></span></div>
+          <div className="sidebar-label">Sources</div>
+          <div className="source-item">
+            <span className="source-icon">
+              <SearchConsoleIcon />
+            </span>
+            <span>Search Console</span>
+          </div>
+          <div className="source-item">
+            <span className="source-icon">
+              <AnalyticsIcon />
+            </span>
+            <span>Analytics 4</span>
+          </div>
+
+          <div className="sidebar-bottom">
+            <span className="avatar">OR</span>
+            <span>
+              <b>Sample workspace</b>
+              <small>Illustrative data</small>
+            </span>
+          </div>
         </aside>
 
         <div className="dashboard-main">
           <div className="dashboard-header">
             <div>
-              <div className="breadcrumb">Workspace <span>/</span> Overview</div>
-              <h3>Search overview</h3>
+              <div className="breadcrumb">
+                Workspace <span>/</span> {activeTab === "overview" ? "Overview" : activeTab === "performance" ? "Queries" : "Opportunities"}
+              </div>
+              <h3>
+                {activeTab === "overview"
+                  ? "Search overview"
+                  : activeTab === "performance"
+                    ? "Query performance"
+                    : "Opportunities"}
+              </h3>
               <p>Understand the signals behind your organic growth.</p>
             </div>
-            <div className="date-select">Last 28 days <span>⌄</span></div>
+
+            <div className="custom-dropdown" ref={dropdownRef}>
+              <button
+                type="button"
+                className="date-select"
+                aria-expanded={rangeMenuOpen}
+                aria-haspopup="listbox"
+                onClick={() => setRangeMenuOpen((open) => !open)}
+              >
+                <CalendarIcon className="date-select-icon" />
+                <span>{previewRangeLabels[range]}</span>
+                <ChevronDownIcon className={`date-select-chevron ${rangeMenuOpen ? "open" : ""}`} />
+              </button>
+              {rangeMenuOpen && (
+                <div className="dropdown-menu" role="listbox" aria-label="Select preview date range">
+                  {(["7d", "28d", "90d"] as PreviewRange[]).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      role="option"
+                      aria-selected={range === option}
+                      className={`dropdown-option ${range === option ? "selected" : ""}`}
+                      onClick={() => {
+                        setRange(option);
+                        setHoveredIndex(null);
+                        setRangeMenuOpen(false);
+                      }}
+                    >
+                      <span>{previewRangeLabels[option]}</span>
+                      {range === option && <CheckIcon />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="sample-notice"><span className="notice-dot" /> SAMPLE DATA — illustrative preview, not a live connection</div>
+          <div className="sample-notice">
+            <InfoIcon />
+            <span>Sample data — illustrative preview, not a live connection</span>
+          </div>
 
           <div className="metric-grid">
-            {previewMetrics.map((metric) => (
+            {metrics.map((metric) => (
               <div className="metric-card" key={metric.label}>
                 <span className="metric-label">{metric.label}</span>
-                <strong>{metric.value}</strong>
-                <span className={`metric-change ${metric.tone}`}>{metric.change}</span>
+                <strong>
+                  <AnimatedMetricValue
+                    value={metric.numericValue}
+                    decimals={metric.decimals}
+                    suffix={metric.suffix}
+                  />
+                </strong>
+                <span className={`metric-change ${metric.tone}`}>
+                  {metric.trend === "up" ? <TrendingUpIcon /> : <TrendingDownIcon />}
+                  <span>{metric.change}</span>
+                </span>
               </div>
             ))}
           </div>
 
-          <div className="performance-card">
-            <div className="card-heading">
-              <div><b>Search performance</b><span>Daily organic search activity</span></div>
-              <span className="legend"><i /> Impressions <i className="legend-line" /> Clicks</span>
-            </div>
-            <div className="chart-wrap">
-              <div className="chart-y-labels"><span>20k</span><span>15k</span><span>10k</span><span>5k</span><span>0</span></div>
-              <svg className="performance-chart" viewBox="0 0 560 158" role="img" aria-label="Illustrative impressions and clicks trend chart">
-                <defs>
-                  <linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#a9c76d" stopOpacity=".28" /><stop offset="100%" stopColor="#a9c76d" stopOpacity="0" /></linearGradient>
-                </defs>
-                {[20, 53, 86, 119, 152].map((y) => <line key={y} x1="0" x2="560" y1={y} y2={y} stroke="#e8ebe5" strokeWidth="1" />)}
-                <path d={`M ${chartPoints.map((point) => `${point.x} ${point.y}`).join(" L ")} L 560 152 L 0 152 Z`} fill="url(#chartFill)" />
-                <polyline points={chartPoints.map((point) => `${point.x},${point.y}`).join(" ")} fill="none" stroke="#91ad58" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-                <polyline points="0,127 46,121 92,125 138,112 184,116 230,105 276,110 322,97 368,102 414,90 460,95 506,81 560,77" fill="none" stroke="#273a32" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="4 5" opacity=".75" />
-              </svg>
-            </div>
-            <div className="chart-x-labels"><span>Nov 01</span><span>Nov 07</span><span>Nov 14</span><span>Nov 21</span><span>Nov 28</span></div>
-          </div>
-
-          <div className="opportunity-card">
-            <div className="opportunity-head"><div><b>Opportunities to review</b><span>Example signals surfaced from search data</span></div><span className="opportunity-count">03</span></div>
-            {previewOpportunities.map((item) => (
-              <div className="opportunity-row" key={item.title}>
-                <span className={`opportunity-icon ${item.color}`}>{item.mark}</span>
-                <div className="opportunity-copy"><b>{item.title}</b><span>{item.detail}</span></div>
-                <span className="opportunity-arrow"><ArrowIcon /></span>
+          {activeTab === "overview" && (
+            <>
+              <div className="performance-card">
+                <div className="card-heading">
+                  <div>
+                    <b>Search performance</b>
+                    <span>Daily organic impressions and clicks</span>
+                  </div>
+                  <div className="legend">
+                    <span>
+                      <i /> Impressions
+                    </span>
+                    <span>
+                      <i className="legend-line" /> Clicks
+                    </span>
+                  </div>
+                </div>
+                <div className="chart-wrap">
+                  <div className="chart-y-labels">
+                    {yAxisLabels.map((label) => (
+                      <span key={label}>{label}</span>
+                    ))}
+                  </div>
+                  <div className="chart-canvas">
+                    <svg
+                      className="performance-chart"
+                      viewBox="0 0 560 158"
+                      role="img"
+                      aria-label="Illustrative impressions and clicks trend chart"
+                      onMouseLeave={() => setHoveredIndex(null)}
+                    >
+                      <defs>
+                        <linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stopColor="#91ad58" stopOpacity="0.26" />
+                          <stop offset="100%" stopColor="#91ad58" stopOpacity="0.01" />
+                        </linearGradient>
+                      </defs>
+                      {[20, 53, 86, 119, 152].map((y) => (
+                        <line key={y} x1="0" x2="560" y1={y} y2={y} stroke="#e8ebe5" strokeWidth="1" strokeDasharray="3 4" />
+                      ))}
+                      <path d={areaPath} fill="url(#chartFill)" />
+                      <path d={impPath} fill="none" stroke="#91ad58" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d={clkPath} fill="none" stroke="#273a32" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="5 5" opacity="0.82" />
+                      {activePoint && (
+                        <>
+                          <line x1={activePoint.x} x2={activePoint.x} y1="16" y2="152" stroke="#cbd6c3" strokeWidth="1" />
+                          <circle cx={activePoint.x} cy={activePoint.yImp} r="4.5" fill="#fff" stroke="#91ad58" strokeWidth="2.4" />
+                          <circle cx={activePoint.x} cy={activePoint.yClk} r="3.8" fill="#fff" stroke="#273a32" strokeWidth="2" />
+                        </>
+                      )}
+                      {chartData.map((point, index) => (
+                        <rect
+                          key={point.label}
+                          x={index === 0 ? 0 : (chartData[index - 1].x + point.x) / 2}
+                          y="0"
+                          width={
+                            index === 0
+                              ? (chartData[1].x - point.x) / 2
+                              : index === chartData.length - 1
+                                ? 560 - (chartData[index - 1].x + point.x) / 2
+                                : (chartData[index + 1].x - chartData[index - 1].x) / 2
+                          }
+                          height="158"
+                          fill="transparent"
+                          onMouseEnter={() => setHoveredIndex(index)}
+                        />
+                      ))}
+                    </svg>
+                    {activePoint && (
+                      <div
+                        className="chart-tooltip"
+                        style={{
+                          left: `${Math.min(Math.max((activePoint.x / 560) * 100, 18), 82)}%`,
+                        }}
+                      >
+                        <b>{activePoint.label}</b>
+                        <span>{activePoint.impressions.toLocaleString()} impressions</span>
+                        <span>{activePoint.clicks.toLocaleString()} clicks</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="chart-x-labels">
+                  <span>{chartData[0].label}</span>
+                  <span>{chartData[Math.floor(chartData.length / 4)].label}</span>
+                  <span>{chartData[Math.floor(chartData.length / 2)].label}</span>
+                  <span>{chartData[Math.floor((chartData.length * 3) / 4)].label}</span>
+                  <span>{chartData[chartData.length - 1].label}</span>
+                </div>
               </div>
-            ))}
-          </div>
+
+              <div className="opportunity-card">
+                <div className="opportunity-head">
+                  <div>
+                    <b>Opportunities to review</b>
+                    <span>Example signals surfaced from search data</span>
+                  </div>
+                  <span className="opportunity-count">03</span>
+                </div>
+                {previewOpportunities.map((item) => (
+                  <button
+                    type="button"
+                    className="opportunity-row"
+                    key={item.id}
+                    onClick={() => setActiveTab("opportunities")}
+                  >
+                    <span className={`opportunity-icon ${item.color}`}>
+                      <OpportunityGlyph kind={item.kind} />
+                    </span>
+                    <div className="opportunity-copy">
+                      <b>{item.title}</b>
+                      <span>{item.detail}</span>
+                    </div>
+                    <span className="opportunity-arrow">
+                      <ChevronRightIcon />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {activeTab === "performance" && (
+            <div className="preview-panel">
+              <div className="card-heading">
+                <div>
+                  <b>Top search queries</b>
+                  <span>Illustrative query breakdown for {previewRangeLabels[range].toLowerCase()}</span>
+                </div>
+                <span className="opportunity-count">{previewQueries.length}</span>
+              </div>
+              <div className="preview-table-wrap">
+                <table className="preview-table">
+                  <thead>
+                    <tr>
+                      <th>Query</th>
+                      <th className="num">Clicks</th>
+                      <th className="num">Impr.</th>
+                      <th className="num">CTR</th>
+                      <th className="num">Pos.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewQueries.map((row) => (
+                      <tr key={row.query}>
+                        <td>{row.query}</td>
+                        <td className="num">{row.clicks.toLocaleString()}</td>
+                        <td className="num">{row.impressions.toLocaleString()}</td>
+                        <td className="num">{row.ctr}</td>
+                        <td className="num">
+                          <span className={`pos-value ${row.tone}`}>
+                            {row.position} ({row.delta})
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "opportunities" && (
+            <div className="preview-panel">
+              <div className="card-heading">
+                <div>
+                  <b>Prioritized opportunities</b>
+                  <span>Each signal links back to source metrics</span>
+                </div>
+                <span className="opportunity-count">03</span>
+              </div>
+              <div className="preview-opportunity-list">
+                {previewOpportunities.map((item) => (
+                  <div className="preview-opportunity-detail" key={item.id}>
+                    <span className={`opportunity-icon ${item.color}`}>
+                      <OpportunityGlyph kind={item.kind} />
+                    </span>
+                    <div className="preview-opportunity-body">
+                      <b>{item.title}</b>
+                      <small className="mono-target">{item.target}</small>
+                      <span className="preview-opportunity-meta">{item.metric}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -84,48 +434,144 @@ function DashboardPreview() {
 }
 
 function SectionEyebrow({ children }: { children: string }) {
-  return <div className="section-eyebrow"><span />{children}</div>;
+  return (
+    <div className="section-eyebrow">
+      <span className="eyebrow-rule" aria-hidden="true" />
+      <span>{children}</span>
+    </div>
+  );
 }
 
 function App() {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [parallaxOffset, setParallaxOffset] = useState(0);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    let rafId = 0;
+    const handleScroll = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        setHeaderScrolled(window.scrollY > 24);
+        if (!prefersReduced) {
+          const y = Math.min(window.scrollY, 640);
+          setParallaxOffset(y * 0.045);
+        }
+      });
+    };
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", handleScroll);
+    };
+  }, []);
+
+  const sharedReportMatch = window.location.pathname.match(/^\/report\/([a-f0-9]{48})$/);
+  if (sharedReportMatch) return <SharedReportPage token={sharedReportMatch[1]} />;
   if (window.location.pathname === "/login" || window.location.pathname === "/app") return <AuthPage />;
 
   return (
     <div className="site-shell" id="top">
-      <header className="site-header">
+      <header className={`site-header ${headerScrolled ? "is-scrolled" : ""}`}>
         <div className="container header-inner">
           <Brand />
           <nav className="main-nav" aria-label="Main navigation">
-            <a href="#platform">Platform</a>
-            <a href="#method">How it works</a>
-            <a href="#principles">Our approach</a>
+            <a href="#showcase">Platform</a>
+            <a href="#signals">Signals</a>
+            <a href="#pricing">Pricing</a>
+            <a href="#faq">FAQ</a>
           </nav>
-          <a className="header-cta" href="/login">Get started <ArrowIcon /></a>
+          <div className="header-actions">
+            <a className="button button-primary header-cta" href="/login">
+              <span>Get started</span>
+              <ArrowIcon />
+            </a>
+            <button
+              type="button"
+              className="mobile-menu-toggle"
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((open) => !open)}
+            >
+              {mobileMenuOpen ? <CloseIcon /> : <MenuIcon />}
+            </button>
+          </div>
         </div>
+        {mobileMenuOpen && (
+          <nav className="mobile-drawer" aria-label="Mobile navigation">
+            <a href="#showcase" onClick={() => setMobileMenuOpen(false)}>Platform</a>
+            <a href="#signals" onClick={() => setMobileMenuOpen(false)}>Signals</a>
+            <a href="#pricing" onClick={() => setMobileMenuOpen(false)}>Pricing</a>
+            <a href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</a>
+            <a className="button button-dark" href="/login" onClick={() => setMobileMenuOpen(false)}>
+              <span>Open workspace</span>
+              <ArrowIcon />
+            </a>
+          </nav>
+        )}
       </header>
 
       <main>
         <section className="hero-section">
           <div className="hero-grid container">
             <div className="hero-copy">
-              <div className="hero-kicker"><span className="kicker-mark"><PulseIcon /></span> ORGANIC SEARCH, WITH A CLEARER DIRECTION</div>
-              <h1>Know what to improve in <em>organic search.</em></h1>
-              <p className="hero-lede">OrgaRank turns your search performance into clear opportunities — so your next SEO move comes from evidence, not guesswork.</p>
-              <div className="hero-actions">
-                <a className="button button-dark" href="#product-preview">Explore the platform <ArrowIcon /></a>
-                <a className="text-link" href="#method">See how it works <span>↘</span></a>
+              <div className="hero-kicker">
+                <span className="kicker-mark">
+                  <PulseIcon />
+                </span>
+                <span>Organic search, with a clearer direction</span>
               </div>
-              <div className="hero-proof"><span className="proof-check"><CheckIcon /></span><span>Grounded in your own Search Console and Analytics data.</span></div>
+              <h1>
+                Know what to improve in <em>organic search.</em>
+              </h1>
+              <p className="hero-lede">
+                OrgaRank turns your search performance into clear opportunities — so your next SEO move comes from evidence, not guesswork.
+              </p>
+              <div className="hero-actions">
+                <a className="button button-dark" href="#product-preview">
+                  <span>Explore the platform</span>
+                  <ArrowIcon />
+                </a>
+                <a className="text-link" href="#method">
+                  <span>See how it works</span>
+                  <ArrowDownRightIcon />
+                </a>
+              </div>
+              <div className="hero-proof">
+                <span className="proof-check">
+                  <ShieldCheckIcon />
+                </span>
+                <span>Grounded in your own Search Console and Analytics data.</span>
+              </div>
             </div>
-            <div className="hero-product" id="product-preview">
-              <div className="product-orbit orbit-one" />
-              <div className="product-orbit orbit-two" />
+
+            <div
+              className="hero-product"
+              id="product-preview"
+              style={parallaxOffset > 0 ? { transform: `translate3d(0, ${-parallaxOffset.toFixed(1)}px, 0)` } : undefined}
+            >
+              <div className="product-orbit orbit-one" aria-hidden="true" />
+              <div className="product-orbit orbit-two" aria-hidden="true" />
               <DashboardPreview />
-              <div className="floating-note"><span className="floating-icon"><SparkIcon /></span><span><b>Make the next move clear.</b><small>Every insight has a reason behind it.</small></span></div>
+              <div className="floating-note">
+                <span className="floating-icon">
+                  <CompassIcon />
+                </span>
+                <span>
+                  <b>Make the next move clear.</b>
+                  <small>Every insight links to its source metrics.</small>
+                </span>
+              </div>
             </div>
           </div>
+
           <div className="hero-bottom container">
-            <span>SEARCH SIGNALS, NOT MORE NOISE</span>
+            <span className="hero-bottom-label">Search signals, not more noise</span>
             <div className="hero-bottom-rule" />
             <span className="hero-bottom-detail">A practical intelligence layer for modern SEO teams.</span>
           </div>
@@ -133,106 +579,199 @@ function App() {
 
         <section className="trust-strip" aria-label="Product principles">
           <div className="container trust-inner">
-            <div className="trust-item"><span className="trust-icon"><SearchIcon /></span><span><b>First-party search data</b><small>Your verified properties</small></span></div>
-            <div className="trust-item"><span className="trust-icon"><PulseIcon /></span><span><b>Explainable signals</b><small>Metrics behind every insight</small></span></div>
-            <div className="trust-item"><span className="trust-icon"><CheckIcon /></span><span><b>Action over noise</b><small>Priorities you can work on</small></span></div>
-          </div>
-        </section>
-
-        <section className="platform-section section-pad" id="platform">
-          <div className="container">
-            <div className="section-intro">
-              <div>
-                <SectionEyebrow>THE ORGARANK APPROACH</SectionEyebrow>
-                <h2>From search data<br />to <em>decisive action.</em></h2>
-              </div>
-              <p>SEO data is everywhere. The hard part is knowing which signal matters, why it matters, and what deserves attention first. OrgaRank brings that context into one focused workspace.</p>
+            <div className="trust-item">
+              <span className="trust-icon">
+                <SearchConsoleIcon />
+              </span>
+              <span>
+                <b>First-party search data</b>
+                <small>Your verified Search Console &amp; GA4 properties</small>
+              </span>
             </div>
-            <div className="feature-grid">
-              <article className="feature-card feature-large">
-                <div className="feature-topline"><span>01 / SEE THE SIGNAL</span><span className="feature-icon"><SearchIcon /></span></div>
-                <div className="feature-visual query-visual">
-                  <div className="query-visual-head"><span>Search queries</span><span>28 days</span></div>
-                  <div className="query-line"><span className="query-dot dot-green" /><b>best running shoes for beginners</b><span className="query-value">8.2k</span></div>
-                  <div className="query-line"><span className="query-dot dot-blue" /><b>how to improve site speed</b><span className="query-value">5.7k</span></div>
-                  <div className="query-line"><span className="query-dot dot-orange" /><b>organic search checklist</b><span className="query-value">3.1k</span></div>
-                  <div className="query-foot">Illustrative interface · not customer data</div>
-                </div>
-                <h3>Understand what people actually search for.</h3>
-                <p>Bring queries, landing pages, clicks, impressions, CTR and position together without losing the context behind them.</p>
-              </article>
-
-              <article className="feature-card">
-                <div className="feature-topline"><span>02 / FIND THE OPPORTUNITY</span><span className="feature-icon"><PulseIcon /></span></div>
-                <div className="feature-visual opportunity-visual">
-                  <div className="signal-label">CTR OPPORTUNITY <span>EXAMPLE</span></div>
-                  <div className="signal-big">High visibility.<br /><em>Room to improve.</em></div>
-                  <div className="signal-meter"><span /></div>
-                  <div className="signal-meta"><span>Impressions</span><b>Strong</b></div>
-                </div>
-                <h3>Find the work worth doing next.</h3>
-                <p>Spot high-impression pages with weak CTR, promising queries and meaningful performance changes.</p>
-              </article>
-
-              <article className="feature-card">
-                <div className="feature-topline"><span>03 / ACT WITH CONTEXT</span><span className="feature-icon"><CheckIcon /></span></div>
-                <div className="feature-visual action-visual">
-                  <div className="action-title"><span className="action-check"><CheckIcon /></span><b>Recommended next step</b></div>
-                  <p>Review the title and description on the page that earns impressions but fewer clicks than expected.</p>
-                  <div className="action-tags"><span>Page-level</span><span>Evidence linked</span></div>
-                </div>
-                <h3>Turn analysis into a practical next step.</h3>
-                <p>Each recommendation should show the affected page or query, the supporting metrics and the reason it was surfaced.</p>
-              </article>
+            <div className="trust-item">
+              <span className="trust-icon">
+                <PulseIcon />
+              </span>
+              <span>
+                <b>Explainable signals</b>
+                <small>Exact metrics and date ranges behind every insight</small>
+              </span>
+            </div>
+            <div className="trust-item">
+              <span className="trust-icon">
+                <CheckCircleIcon />
+              </span>
+              <span>
+                <b>Action over noise</b>
+                <small>Clear priorities your team can inspect and execute</small>
+              </span>
             </div>
           </div>
         </section>
+
+        <BeforeAfterShowcase />
+
+        <ProductTheater />
+
+        <SignalExplorerBento />
 
         <section className="method-section section-pad" id="method">
           <div className="container method-layout">
             <div className="method-heading">
-              <SectionEyebrow>A SIMPLE, TRACEABLE LOOP</SectionEyebrow>
-              <h2>Better decisions start with <em>better context.</em></h2>
+              <SectionEyebrow>A simple, traceable loop</SectionEyebrow>
+              <h2>
+                Better decisions start with <em>better context.</em>
+              </h2>
               <p>OrgaRank is designed to help you move from a connected data source to a clear, reviewable action.</p>
             </div>
+
             <div className="method-steps">
-              <div className="method-step"><span className="step-number">01</span><div><h3>Connect your property</h3><p>Connect Google Search Console and Analytics with read-only access. Choose the properties you want to analyse.</p></div><span className="step-state">YOUR DATA</span></div>
-              <div className="method-step"><span className="step-number">02</span><div><h3>Read the search picture</h3><p>Organize query and page performance across a clear date range, with data freshness visible.</p></div><span className="step-state">REAL METRICS</span></div>
-              <div className="method-step"><span className="step-number">03</span><div><h3>Prioritize what matters</h3><p>Surface changes and opportunities with the evidence and logic needed to evaluate them.</p></div><span className="step-state">CLEAR ACTION</span></div>
+              <div className="method-step">
+                <span className="step-number">01</span>
+                <div>
+                  <h3>Connect your property</h3>
+                  <p>Connect Google Search Console and Analytics with read-only access. Choose the properties you want to analyse.</p>
+                </div>
+                <span className="step-state">
+                  <SearchConsoleIcon />
+                  <span>Your data</span>
+                </span>
+              </div>
+              <div className="method-step">
+                <span className="step-number">02</span>
+                <div>
+                  <h3>Read the search picture</h3>
+                  <p>Organize query and page performance across a clear date range, with data freshness visible.</p>
+                </div>
+                <span className="step-state">
+                  <BarChartIcon />
+                  <span>Real metrics</span>
+                </span>
+              </div>
+              <div className="method-step">
+                <span className="step-number">03</span>
+                <div>
+                  <h3>Prioritize what matters</h3>
+                  <p>Surface changes and opportunities with the evidence and logic needed to evaluate them.</p>
+                </div>
+                <span className="step-state">
+                  <CompassIcon />
+                  <span>Clear action</span>
+                </span>
+              </div>
             </div>
           </div>
         </section>
+
+        <PricingMatrix />
 
         <section className="principles-section section-pad" id="principles">
           <div className="container principles-panel">
             <div className="principles-copy">
-              <SectionEyebrow>BUILT ON TRUST, NOT ESTIMATES</SectionEyebrow>
-              <h2>Clarity you can <em>trace back.</em></h2>
-              <p>Search decisions matter too much for black-box scores or made-up precision. OrgaRank is being built around the data you authorize and the reasoning you can inspect.</p>
-              <a className="principles-link" href="#top">Back to the top <ArrowIcon /></a>
+              <SectionEyebrow>Built on trust, not estimates</SectionEyebrow>
+              <h2>
+                Clarity you can <em>trace back.</em>
+              </h2>
+              <p>
+                Search decisions matter too much for black-box scores or made-up precision. OrgaRank is built around the data you authorize and the reasoning you can inspect.
+              </p>
+              <a className="principles-link" href="#top">
+                <span>Back to the top</span>
+                <ArrowUpIcon />
+              </a>
             </div>
             <div className="principle-list">
-              <div><span className="principle-number">01</span><span><b>Evidence first</b><small>Every insight should point to its source metrics and date range.</small></span></div>
-              <div><span className="principle-number">02</span><span><b>No borrowed certainty</b><small>No invented volume, competitor ranking or performance claims.</small></span></div>
-              <div><span className="principle-number">03</span><span><b>Designed for useful work</b><small>Priorities should help teams decide what to inspect and improve.</small></span></div>
+              <div>
+                <span className="principle-icon">
+                  <LayersIcon />
+                </span>
+                <span>
+                  <b>Evidence first</b>
+                  <small>Every insight points directly to its source metrics and date range.</small>
+                </span>
+              </div>
+              <div>
+                <span className="principle-icon">
+                  <ShieldCheckIcon />
+                </span>
+                <span>
+                  <b>No borrowed certainty</b>
+                  <small>No invented keyword volumes, competitor rankings or fabricated claims.</small>
+                </span>
+              </div>
+              <div>
+                <span className="principle-icon">
+                  <CompassIcon />
+                </span>
+                <span>
+                  <b>Designed for useful work</b>
+                  <small>Priorities help teams decide what to inspect and improve first.</small>
+                </span>
+              </div>
             </div>
           </div>
         </section>
 
+        <EditorialFaq />
+
         <section className="closing-section">
           <div className="container closing-inner">
-            <div className="closing-mark"><Brand compact /></div>
-            <div><span className="closing-eyebrow">ORGANIC SEARCH INTELLIGENCE</span><h2>Make your next SEO move <em>count.</em></h2></div>
-            <a className="button button-light" href="/login">Create your workspace <ArrowIcon /></a>
+            <div className="closing-mark">
+              <Brand compact />
+            </div>
+            <div>
+              <span className="closing-eyebrow">Organic search intelligence</span>
+              <h2>
+                Make your next SEO move <em>count.</em>
+              </h2>
+            </div>
+            <a className="button button-light" href="/login">
+              <span>Create your workspace</span>
+              <ArrowIcon />
+            </a>
           </div>
         </section>
       </main>
 
       <footer className="site-footer">
-        <div className="container footer-inner">
-          <Brand />
-          <span>Independent SEO intelligence, grounded in your data.</span>
-          <div className="footer-meta"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="https://orgarank.tech">orgarank.tech</a><span>© {new Date().getFullYear()} OrgaRank</span></div>
+        <div className="container">
+          <div className="footer-grid">
+            <div className="footer-brand-col">
+              <Brand />
+              <p>
+                Independent organic search intelligence built on your verified Search Console and Analytics 4 data.
+              </p>
+            </div>
+
+            <div className="footer-col">
+              <b>Product</b>
+              <a href="#transform">Raw to priority</a>
+              <a href="#showcase">Product showcase</a>
+              <a href="#signals">Signal library</a>
+              <a href="#pricing">Plan entitlements</a>
+            </div>
+
+            <div className="footer-col">
+              <b>Approach</b>
+              <a href="#method">How it works</a>
+              <a href="#principles">Evidence principles</a>
+              <a href="#faq">Common questions</a>
+              <a href="/login">Open workspace</a>
+            </div>
+
+            <div className="footer-col">
+              <b>Account &amp; Legal</b>
+              <a href="/login">Sign in with Google</a>
+              <a href="/privacy.html">Privacy Policy</a>
+              <a href="/terms.html">Terms of Service</a>
+              <a href="https://orgarank.tech">orgarank.tech</a>
+            </div>
+          </div>
+
+          <div className="footer-bottom">
+            <span>© {new Date().getFullYear()} OrgaRank. All rights reserved.</span>
+            <span>Read-only Google API access · No fabricated SEO metrics</span>
+          </div>
         </div>
       </footer>
     </div>

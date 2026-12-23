@@ -1,5 +1,8 @@
 import { handleAuthRequest } from "./server/auth.js";
 import { handleAccountDeletionRequest } from "./server/account-deletion.js";
+import { handleWorkspaceToolsRequest } from "./server/workspace-tools.js";
+import { handleAgencySuiteRequest } from "./server/agency-suite.js";
+import { handleBillingRequest } from "./server/billing.js";
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -31,6 +34,7 @@ export default {
       env.DB.prepare("DELETE FROM plan_usage WHERE retention_expires_at IS NULL AND period_start < date('now', '-24 months')"),
       env.DB.prepare("DELETE FROM oauth_login_states WHERE expires_at <= ?").bind(nowMs),
       env.DB.prepare("DELETE FROM oauth_start_rate_limits WHERE window_start <= ?").bind(nowMs - 24 * 60 * 60 * 1000),
+      env.DB.prepare("DELETE FROM shared_reports WHERE expires_at <= ?").bind(now),
     ]);
   },
 
@@ -49,6 +53,15 @@ export default {
 
     const authResponse = await handleAuthRequest(request, env);
     if (authResponse) return withHeaders(authResponse);
+
+    const toolsResponse = await handleWorkspaceToolsRequest(request, env);
+    if (toolsResponse) return withHeaders(toolsResponse);
+
+    const agencyResponse = await handleAgencySuiteRequest(request, env);
+    if (agencyResponse) return withHeaders(agencyResponse);
+
+    const billingResponse = await handleBillingRequest(request, env);
+    if (billingResponse) return withHeaders(billingResponse);
 
     if (url.pathname.startsWith("/api/")) {
       return Response.json(

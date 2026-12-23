@@ -1,7 +1,111 @@
 import { useEffect, useState } from "react";
-import { ArrowIcon, Brand, CheckIcon, GridIcon } from "./Brand";
+import {
+  AlertTriangleIcon,
+  AnalyticsIcon,
+  ArrowIcon,
+  ArrowLeftIcon,
+  BarChartIcon,
+  BellIcon,
+  BookmarkIcon,
+  Brand,
+  CalendarIcon,
+  CheckCircleIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  CreditCardIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FileSearchIcon,
+  FolderTreeIcon,
+  GitCompareIcon,
+  GlobeIcon,
+  GoogleBadgeIcon,
+  GridIcon,
+  InfoIcon,
+  LayersIcon,
+  LockIcon,
+  LogOutIcon,
+  MonitorIcon,
+  PrinterIcon,
+  PulseIcon,
+  RefreshIcon,
+  SearchConsoleIcon,
+  SearchIcon,
+  ShieldCheckIcon,
+  SmartphoneIcon,
+  TabletIcon,
+  TargetIcon,
+  TrashIcon,
+  TrendingDownIcon,
+  UnlinkIcon,
+  UsersIcon,
+} from "./Brand";
+import {
+  ChangeLogPanel,
+  type SeoAnnotation,
+  type SeoAnnotationCategory,
+  type SeoAnnotationStatus,
+} from "./ChangeLogPanel";
+import {
+  ReportsSharePanel,
+  type ShareLinkItem,
+} from "./ReportsSharePanel";
+import {
+  AlertsHistoryPanel,
+  type ReportSnapshotItem,
+} from "./AlertsHistoryPanel";
+import { WatchlistActionPanel } from "./WatchlistActionPanel";
+import { ClustersGroupsPanel } from "./ClustersGroupsPanel";
+import {
+  AgencyHubPanel,
+  type AgencyBranding,
+  type NotificationChannel,
+  type TeamInvite,
+  type TeamMember,
+} from "./AgencyHubPanel";
+import {
+  AnimatedNumber,
+  BrandSplitDonut,
+  CommandPalette,
+  HealthScoreRing,
+  KpiSparkline,
+  OpportunityScatterChart,
+  PositionDistributionChart,
+  SmoothTrendChart,
+  ToastStack,
+  WorkspaceReportSkeleton,
+  type PaletteItem,
+  type ToastMessage,
+} from "./WorkspaceVisuals";
+import {
+  buildPrioritizedActionPlan,
+  type WatchlistKind,
+  type WatchlistTarget,
+} from "../lib/action-plan.js";
+import {
+  computeOrganicHealthScore,
+  DEFAULT_ALERT_RULES,
+  detectDailyAnomalies,
+  type AlertRules,
+} from "../lib/anomaly-health.js";
+import {
+  buildContentGroups,
+  buildKeywordClusters,
+  buildPeriodComparison,
+} from "../lib/content-groups.js";
 import { buildDailyTrend } from "../lib/daily-trends.js";
 import { buildCsv } from "../lib/report-export.js";
+import {
+  joinGscWithGa4LandingPages,
+  type PageAttributionResult,
+  type PageAttributionRow,
+} from "../lib/page-attribution.js";
+import {
+  estimateOpportunityImpact,
+  parseBrandTerms,
+  segmentQueriesByBrand,
+} from "../lib/seo-intelligence.js";
 
 type PlanEntitlements = {
   key: "free" | "developer" | "pro";
@@ -138,7 +242,9 @@ type GoogleReport = {
     engagementRate: number;
     conversions: number;
     daily: Array<{ date: string; sessions: number; users: number; engagementRate: number; conversions: number }>;
+    landingPages?: Array<{ path: string; sessions: number; users: number; engagementRate: number; conversions: number }>;
   };
+  pageAttribution?: PageAttributionResult;
   opportunities: SeoOpportunity[];
   cannibalization: CannibalizationFinding[];
   contentDecay: {
@@ -156,8 +262,16 @@ type GoogleReport = {
   usage: { reports: { used: number; limit: number; remaining: number; resetsAt: string } | null };
 };
 
+type WorkspaceSection = "overview" | "queries" | "pages" | "clusters" | "opportunities" | "watchlist" | "alerts" | "annotations" | "reports" | "cannibalization" | "decay" | "audit" | "agency" | "account";
+type DrawerContent =
+  | { kind: "opportunity"; item: SeoOpportunity }
+  | { kind: "inspection"; url: string; result: UrlInspectionResult }
+  | null;
+
 const DEFAULT_PLAN: PlanEntitlements = {
-  key: "free", name: "Free", maxReportDays: 28,
+  key: "free",
+  name: "Free",
+  maxReportDays: 28,
   limits: { queryRows: 25, pageRows: 100, queryPageRows: 0, reportsPerMonth: 30, urlInspectionsPerMonth: 0, sitemapAuditsPerMonth: 0 },
   features: { seoOpportunities: true, keywordCannibalization: false, contentDecay: false, queryDecay: false, csvExport: false, urlInspection: false, bulkUrlInspection: false, searchIntent: false, countryDeviceBreakdown: false, technicalSeoAudit: false },
 };
@@ -167,9 +281,52 @@ const PLAN_CARDS = [
   { key: "pro", name: "Pro", range: "16 months", rows: "Up to 25,000 rows", reports: "2,000 reports · 500 URL inspections · 30 technical audits / month", features: "Everything in Developer plus 20-URL audits, bulk URL Inspection, Search Intent and country/device analysis" },
 ] as const;
 
+const WORKSPACE_NAV_GROUPS: Array<{
+  label: string;
+  items: Array<{ id: WorkspaceSection; label: string; icon: typeof GridIcon }>;
+}> = [
+  {
+    label: "Analyze",
+    items: [
+      { id: "overview", label: "Overview", icon: GridIcon },
+      { id: "queries", label: "Queries", icon: SearchIcon },
+      { id: "pages", label: "Pages", icon: BarChartIcon },
+      { id: "clusters", label: "Clusters & groups", icon: FolderTreeIcon },
+    ],
+  },
+  {
+    label: "Act",
+    items: [
+      { id: "opportunities", label: "Opportunities", icon: TargetIcon },
+      { id: "watchlist", label: "Action plan", icon: BookmarkIcon },
+      { id: "cannibalization", label: "Cannibalization", icon: LayersIcon },
+      { id: "decay", label: "Decay monitor", icon: TrendingDownIcon },
+      { id: "audit", label: "Technical audit", icon: ShieldCheckIcon },
+    ],
+  },
+  {
+    label: "Monitor & share",
+    items: [
+      { id: "alerts", label: "Alerts & history", icon: BellIcon },
+      { id: "annotations", label: "Change log", icon: CalendarIcon },
+      { id: "reports", label: "Reports & PDF", icon: PrinterIcon },
+    ],
+  },
+  {
+    label: "Workspace",
+    items: [
+      { id: "agency", label: "Agency hub", icon: UsersIcon },
+      { id: "account", label: "Plan & account", icon: CreditCardIcon },
+    ],
+  },
+];
+const WORKSPACE_NAV = WORKSPACE_NAV_GROUPS.flatMap((group) => group.items);
+
 export default function AuthPage() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [activeSection, setActiveSection] = useState<WorkspaceSection>("overview");
+  const [drawer, setDrawer] = useState<DrawerContent>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
@@ -196,9 +353,89 @@ export default function AuthPage() {
   const [technicalAudit, setTechnicalAudit] = useState<TechnicalAudit | null>(null);
   const [runningTechnicalAudit, setRunningTechnicalAudit] = useState(false);
   const [technicalAuditError, setTechnicalAuditError] = useState("");
+  const [brandTerms, setBrandTerms] = useState<string[]>([]);
+  const [brandTermsInput, setBrandTermsInput] = useState("");
+  const [brandSegment, setBrandSegment] = useState<"all" | "non_branded" | "branded">("all");
+  const [savingBrandTerms, setSavingBrandTerms] = useState(false);
+  const [brandTermsStatus, setBrandTermsStatus] = useState("");
+  const [annotations, setAnnotations] = useState<SeoAnnotation[]>([]);
+  const [savingAnnotation, setSavingAnnotation] = useState(false);
+  const [annotationError, setAnnotationError] = useState("");
+  const [annotationPrefill, setAnnotationPrefill] = useState<{
+    title: string;
+    target: string;
+    category: SeoAnnotationCategory;
+    notes: string;
+  } | null>(null);
+  const [attributionFilter, setAttributionFilter] = useState<"all" | "high_traffic_low_conv" | "high_converting">("all");
+  const [shares, setShares] = useState<ShareLinkItem[]>([]);
+  const [creatingShare, setCreatingShare] = useState(false);
+  const [shareError, setShareError] = useState("");
+  const [latestShareUrl, setLatestShareUrl] = useState("");
+  const [alertRules, setAlertRules] = useState<AlertRules>(DEFAULT_ALERT_RULES);
+  const [savingRules, setSavingRules] = useState(false);
+  const [rulesStatus, setRulesStatus] = useState("");
+  const [snapshots, setSnapshots] = useState<ReportSnapshotItem[]>([]);
+  const [savingSnapshot, setSavingSnapshot] = useState(false);
+  const [snapshotError, setSnapshotError] = useState("");
+  const [watchlist, setWatchlist] = useState<WatchlistTarget[]>([]);
+  const [savingTarget, setSavingTarget] = useState(false);
+  const [watchlistError, setWatchlistError] = useState("");
+  const [compareMode, setCompareMode] = useState(false);
+  const [branding, setBranding] = useState<AgencyBranding>({
+    agencyName: "",
+    logoUrl: "",
+    accentColor: "#1c3026",
+    hideOrgarankBrand: false,
+    footerNote: "",
+  });
+  const [savingBranding, setSavingBranding] = useState(false);
+  const [brandingStatus, setBrandingStatus] = useState("");
+  const [channels, setChannels] = useState<NotificationChannel[]>([]);
+  const [channelStatus, setChannelStatus] = useState("");
+  const [teamRole, setTeamRole] = useState<"owner" | "admin" | "member">("owner");
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [invites, setInvites] = useState<TeamInvite[]>([]);
+  const [teamStatus, setTeamStatus] = useState("");
+  const [billingStatus, setBillingStatus] = useState<{
+    configured: boolean;
+    activePlan: string;
+    availablePlans: { developer: boolean; pro: boolean };
+  } | null>(null);
+  const [billingNotice, setBillingNotice] = useState("");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
   const googleNotice = params.get("google");
+
+  function pushToast(text: string, tone: ToastMessage["tone"] = "success") {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((curr) => [...curr.slice(-2), { id, tone, text }]);
+    window.setTimeout(() => {
+      setToasts((curr) => curr.filter((item) => item.id !== id));
+    }, 3400);
+  }
+
+  function dismissToast(id: string) {
+    setToasts((curr) => curr.filter((item) => item.id !== id));
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (event.key === "Escape") {
+        setDrawer(null);
+        setPaletteOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -230,6 +467,73 @@ export default function AuthPage() {
       })
       .then((value) => { if (active) setGoogleStatus(value); })
       .catch(() => { if (active) setGoogleStatus({ connected: false, searchConsoleProperties: [], analyticsProperties: [], error: "Google connection status is unavailable." }); });
+    fetch("/api/workspace/brand-terms", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ terms: string[] }> : null)
+      .then((value) => {
+        if (active && value?.terms) {
+          setBrandTerms(value.terms);
+          setBrandTermsInput(value.terms.join(", "));
+        }
+      })
+      .catch(() => {});
+    fetch("/api/workspace/annotations", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ annotations: SeoAnnotation[] }> : null)
+      .then((value) => {
+        if (active && Array.isArray(value?.annotations)) setAnnotations(value.annotations);
+      })
+      .catch(() => {});
+    fetch("/api/workspace/shares", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ shares: ShareLinkItem[] }> : null)
+      .then((value) => {
+        if (active && Array.isArray(value?.shares)) setShares(value.shares);
+      })
+      .catch(() => {});
+    fetch("/api/workspace/alert-rules", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ rules: AlertRules }> : null)
+      .then((value) => {
+        if (active && value?.rules) setAlertRules(value.rules);
+      })
+      .catch(() => {});
+    fetch("/api/workspace/snapshots", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ snapshots: ReportSnapshotItem[] }> : null)
+      .then((value) => {
+        if (active && Array.isArray(value?.snapshots)) setSnapshots(value.snapshots);
+      })
+      .catch(() => {});
+    fetch("/api/workspace/watchlist", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ items: WatchlistTarget[] }> : null)
+      .then((value) => {
+        if (active && Array.isArray(value?.items)) setWatchlist(value.items);
+      })
+      .catch(() => {});
+    fetch("/api/workspace/branding", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ branding: AgencyBranding }> : null)
+      .then((value) => {
+        if (active && value?.branding) setBranding(value.branding);
+      })
+      .catch(() => {});
+    fetch("/api/workspace/notifications", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ channels: NotificationChannel[] }> : null)
+      .then((value) => {
+        if (active && Array.isArray(value?.channels)) setChannels(value.channels);
+      })
+      .catch(() => {});
+    fetch("/api/workspace/team", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ currentRole?: "owner" | "admin" | "member"; members?: TeamMember[]; invites?: TeamInvite[] }> : null)
+      .then((value) => {
+        if (active && value) {
+          if (value.currentRole) setTeamRole(value.currentRole);
+          if (Array.isArray(value.members)) setMembers(value.members);
+          if (Array.isArray(value.invites)) setInvites(value.invites);
+        }
+      })
+      .catch(() => {});
+    fetch("/api/billing/status", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ configured: boolean; activePlan: string; availablePlans: { developer: boolean; pro: boolean } }> : null)
+      .then((value) => {
+        if (active && value) setBillingStatus(value);
+      })
+      .catch(() => {});
     return () => { active = false; };
   }, [auth?.authenticated]);
 
@@ -273,6 +577,460 @@ export default function AuthPage() {
     }
   }
 
+  async function saveBrandTerms() {
+    const parsed = parseBrandTerms(brandTermsInput);
+    setSavingBrandTerms(true);
+    setBrandTermsStatus("");
+    try {
+      const response = await fetch("/api/workspace/brand-terms", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ terms: parsed }),
+      });
+      const value = await response.json() as { terms?: string[]; error?: string };
+      if (!response.ok) throw new Error(value.error || "brand_terms_save_failed");
+      const saved = value.terms || parsed;
+      setBrandTerms(saved);
+      setBrandTermsInput(saved.join(", "));
+      setBrandTermsStatus("Saved.");
+      pushToast("Brand terms saved.");
+    } catch {
+      setBrandTermsStatus("Could not save brand terms.");
+      pushToast("Could not save brand terms.", "warning");
+    } finally {
+      setSavingBrandTerms(false);
+    }
+  }
+
+  async function createAnnotation(payload: {
+    title: string;
+    target: string;
+    category: SeoAnnotationCategory;
+    status: SeoAnnotationStatus;
+    changeDate: string;
+    notes: string;
+  }): Promise<boolean> {
+    setSavingAnnotation(true);
+    setAnnotationError("");
+    try {
+      const response = await fetch("/api/workspace/annotations", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const value = await response.json() as { annotation?: SeoAnnotation; error?: string };
+      if (!response.ok || !value.annotation) throw new Error(value.error || "annotation_create_failed");
+      setAnnotations((current) => [value.annotation as SeoAnnotation, ...current]);
+      return true;
+    } catch {
+      setAnnotationError("Could not save change entry. Verify all fields and try again.");
+      return false;
+    } finally {
+      setSavingAnnotation(false);
+    }
+  }
+
+  async function updateAnnotationStatus(id: string, status: SeoAnnotationStatus) {
+    setAnnotationError("");
+    try {
+      const response = await fetch(`/api/workspace/annotations/${id}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const value = await response.json() as { annotation?: SeoAnnotation };
+      if (!response.ok || !value.annotation) throw new Error("annotation_update_failed");
+      setAnnotations((current) => current.map((item) => item.id === id ? value.annotation as SeoAnnotation : item));
+    } catch {
+      setAnnotationError("Could not update status.");
+    }
+  }
+
+  async function deleteAnnotation(id: string) {
+    setAnnotationError("");
+    try {
+      const response = await fetch(`/api/workspace/annotations/${id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) throw new Error("annotation_delete_failed");
+      setAnnotations((current) => current.filter((item) => item.id !== id));
+    } catch {
+      setAnnotationError("Could not delete change entry.");
+    }
+  }
+
+  async function createShareLink(payload: { title: string; expiresDays: number }) {
+    if (!report) return;
+    setCreatingShare(true);
+    setShareError("");
+    setLatestShareUrl("");
+    try {
+      const snapshot = {
+        range: report.range,
+        searchConsole: {
+          clicks: report.searchConsole.clicks,
+          impressions: report.searchConsole.impressions,
+          ctr: report.searchConsole.ctr,
+          averagePosition: report.searchConsole.averagePosition,
+        },
+        analytics: {
+          sessions: report.analytics.sessions,
+          users: report.analytics.users,
+          engagementRate: report.analytics.engagementRate,
+          conversions: report.analytics.conversions,
+        },
+        queries: report.searchConsole.queries.slice(0, 15).map((item) => ({
+          name: item.name,
+          clicks: item.clicks,
+          impressions: item.impressions,
+          ctr: item.ctr,
+          position: item.position,
+        })),
+        pages: pageAttribution.rows.slice(0, 15).map((row) => ({
+          url: row.url,
+          clicks: row.clicks,
+          impressions: row.impressions,
+          ctr: row.ctr,
+          position: row.position,
+          sessions: row.sessions,
+          engagementRate: row.engagementRate,
+          conversions: row.conversions,
+          conversionRate: row.conversionRate,
+          signal: row.signal,
+        })),
+        opportunities: report.opportunities.slice(0, 10).map((item) => {
+          const impact = estimateOpportunityImpact(item, report.searchConsole.ctr);
+          return {
+            priority: item.priority,
+            type: item.type,
+            target: item.target,
+            impressions: item.evidence.impressions,
+            clicks: item.evidence.clicks,
+            ctr: item.evidence.ctr,
+            position: item.evidence.position,
+            estimatedExtraClicks: impact.estimatedExtraClicks,
+            nextStep: item.nextStep,
+          };
+        }),
+      };
+      const response = await fetch("/api/workspace/shares", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: payload.title,
+          siteLabel: selectedSite,
+          dateRangeLabel: `${report.range.startDate} – ${report.range.endDate}`,
+          expiresDays: payload.expiresDays,
+          snapshot,
+        }),
+      });
+      const value = await response.json() as { share?: ShareLinkItem & { shareUrl?: string }; error?: string };
+      if (!response.ok || !value.share || !value.share.shareUrl) throw new Error(value.error || "share_create_failed");
+      const { shareUrl, ...shareItem } = value.share;
+      setShares((current) => [shareItem, ...current]);
+      setLatestShareUrl(shareUrl);
+    } catch {
+      setShareError("Could not create share link. Try again or shorten the report.");
+    } finally {
+      setCreatingShare(false);
+    }
+  }
+
+  async function revokeShareLink(id: string) {
+    setShareError("");
+    try {
+      const response = await fetch(`/api/workspace/shares/${id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) throw new Error("share_revoke_failed");
+      setShares((current) => current.filter((item) => item.id !== id));
+    } catch {
+      setShareError("Could not revoke shared link.");
+    }
+  }
+
+  async function saveAlertRules(nextRules: AlertRules) {
+    setSavingRules(true);
+    setRulesStatus("");
+    try {
+      const response = await fetch("/api/workspace/alert-rules", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rules: nextRules }),
+      });
+      const value = await response.json() as { rules?: AlertRules; error?: string };
+      if (!response.ok || !value.rules) throw new Error(value.error || "alert_rules_save_failed");
+      setAlertRules(value.rules);
+      setRulesStatus("Saved.");
+      pushToast("Alert thresholds updated.");
+    } catch {
+      setRulesStatus("Could not save rules.");
+      pushToast("Could not save alert rules.", "warning");
+    } finally {
+      setSavingRules(false);
+    }
+  }
+
+  async function saveReportSnapshot() {
+    if (!report || !selectedSite) return;
+    setSavingSnapshot(true);
+    setSnapshotError("");
+    try {
+      const response = await fetch("/api/workspace/snapshots", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          siteLabel: selectedSite,
+          rangeStart: report.range.startDate,
+          rangeEnd: report.range.endDate,
+          clicks: report.searchConsole.clicks,
+          impressions: report.searchConsole.impressions,
+          ctr: report.searchConsole.ctr,
+          avgPosition: report.searchConsole.averagePosition,
+          sessions: report.analytics.sessions,
+          conversions: report.analytics.conversions,
+          opportunityCount: report.opportunities.length,
+          anomalyCount: anomalyResult.summary.criticalCount + anomalyResult.summary.warningCount,
+          healthScore: healthScore.score,
+        }),
+      });
+      const value = await response.json() as { snapshot?: ReportSnapshotItem; error?: string };
+      if (!response.ok || !value.snapshot) throw new Error(value.error || "snapshot_save_failed");
+      setSnapshots((current) => [value.snapshot as ReportSnapshotItem, ...current]);
+    } catch {
+      setSnapshotError("Could not save snapshot. Verify your connection and try again.");
+    } finally {
+      setSavingSnapshot(false);
+    }
+  }
+
+  async function deleteReportSnapshot(id: string) {
+    setSnapshotError("");
+    try {
+      const response = await fetch(`/api/workspace/snapshots/${id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) throw new Error("snapshot_delete_failed");
+      setSnapshots((current) => current.filter((item) => item.id !== id));
+    } catch {
+      setSnapshotError("Could not delete snapshot.");
+    }
+  }
+
+  async function addWatchlistTarget(payload: {
+    kind: WatchlistKind;
+    target: string;
+    targetPosition: number | null;
+    note: string;
+  }): Promise<boolean> {
+    setSavingTarget(true);
+    setWatchlistError("");
+    try {
+      const response = await fetch("/api/workspace/watchlist", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const value = await response.json() as { item?: WatchlistTarget; error?: string; message?: string };
+      if (!response.ok || !value.item) {
+        setWatchlistError(value.message || (value.error === "target_already_tracked" ? "This target is already in your watchlist." : "Could not add target."));
+        return false;
+      }
+      setWatchlist((current) => [value.item as WatchlistTarget, ...current]);
+      return true;
+    } catch {
+      setWatchlistError("Could not add target to watchlist.");
+      return false;
+    } finally {
+      setSavingTarget(false);
+    }
+  }
+
+  async function deleteWatchlistTarget(id: string) {
+    setWatchlistError("");
+    try {
+      const response = await fetch(`/api/workspace/watchlist/${id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) throw new Error("watchlist_delete_failed");
+      setWatchlist((current) => current.filter((item) => item.id !== id));
+    } catch {
+      setWatchlistError("Could not remove target from watchlist.");
+    }
+  }
+
+  async function saveBranding(next: AgencyBranding) {
+    setSavingBranding(true);
+    setBrandingStatus("");
+    try {
+      const response = await fetch("/api/workspace/branding", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      const value = await response.json() as { branding?: AgencyBranding; message?: string };
+      if (!response.ok || !value.branding) throw new Error(value.message || "Could not save branding.");
+      setBranding(value.branding);
+      setBrandingStatus("Saved.");
+      pushToast("Agency branding saved.");
+    } catch (err) {
+      setBrandingStatus(err instanceof Error ? err.message : "Could not save branding.");
+      pushToast("Could not save branding.", "warning");
+    } finally {
+      setSavingBranding(false);
+    }
+  }
+
+  async function createChannel(payload: { label: string; provider: NotificationChannel["provider"]; webhookUrl: string; events: NotificationChannel["events"] }): Promise<boolean> {
+    setChannelStatus("");
+    try {
+      const response = await fetch("/api/workspace/notifications", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const value = await response.json() as { channel?: NotificationChannel; message?: string };
+      if (!response.ok || !value.channel) {
+        setChannelStatus(value.message || "Could not add channel.");
+        return false;
+      }
+      setChannels((current) => [value.channel as NotificationChannel, ...current]);
+      setChannelStatus("Channel added.");
+      return true;
+    } catch {
+      setChannelStatus("Could not add channel.");
+      return false;
+    }
+  }
+
+  async function testChannel(id: string) {
+    setChannelStatus("");
+    try {
+      const response = await fetch(`/api/workspace/notifications/${id}/test`, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const value = await response.json() as { message?: string; testedAt?: string; delivered?: boolean; error?: string };
+      if (!response.ok) {
+        setChannelStatus(value.message || value.error || "Webhook test failed.");
+        return;
+      }
+      if (value.testedAt) {
+        setChannels((current) => current.map((ch) => ch.id === id ? { ...ch, lastTestedAt: value.testedAt as string } : ch));
+      }
+      setChannelStatus("Test ping delivered.");
+    } catch {
+      setChannelStatus("Could not reach webhook endpoint.");
+    }
+  }
+
+  async function deleteChannel(id: string) {
+    setChannelStatus("");
+    try {
+      const response = await fetch(`/api/workspace/notifications/${id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) throw new Error("channel_delete_failed");
+      setChannels((current) => current.filter((ch) => ch.id !== id));
+      setChannelStatus("Channel removed.");
+    } catch {
+      setChannelStatus("Could not remove channel.");
+    }
+  }
+
+  async function inviteMember(payload: { email: string; role: "admin" | "member" }): Promise<boolean> {
+    setTeamStatus("");
+    try {
+      const response = await fetch("/api/workspace/team/invites", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const value = await response.json() as { invite?: TeamInvite; message?: string };
+      if (!response.ok || !value.invite) {
+        setTeamStatus(value.message || "Could not create invite.");
+        return false;
+      }
+      setInvites((current) => [value.invite as TeamInvite, ...current]);
+      setTeamStatus("Invite created.");
+      return true;
+    } catch {
+      setTeamStatus("Could not create invite.");
+      return false;
+    }
+  }
+
+  async function updateMemberRole(userId: string, role: "admin" | "member") {
+    setTeamStatus("");
+    try {
+      const response = await fetch(`/api/workspace/team/members/${userId}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+      const value = await response.json() as { message?: string };
+      if (!response.ok) {
+        setTeamStatus(value.message || "Could not update role.");
+        return;
+      }
+      setMembers((current) => current.map((m) => m.userId === userId ? { ...m, role } : m));
+      setTeamStatus("Role updated.");
+    } catch {
+      setTeamStatus("Could not update role.");
+    }
+  }
+
+  async function revokeInvite(id: string) {
+    setTeamStatus("");
+    try {
+      const response = await fetch(`/api/workspace/team/invites/${id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) throw new Error("invite_revoke_failed");
+      setInvites((current) => current.filter((inv) => inv.id !== id));
+      setTeamStatus("Invite revoked.");
+    } catch {
+      setTeamStatus("Could not revoke invite.");
+    }
+  }
+
+  async function startCheckout(plan: "developer" | "pro") {
+    setBillingNotice("");
+    try {
+      const response = await fetch("/api/billing/checkout-session", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan }),
+      });
+      const value = await response.json() as { url?: string; error?: string; message?: string };
+      if (!response.ok || !value.url) {
+        setBillingNotice(value.message || (value.error === "billing_not_configured" ? "Stripe billing is not configured on this server yet." : "Could not start checkout."));
+        return;
+      }
+      window.location.assign(value.url);
+    } catch {
+      setBillingNotice("Could not connect to the billing service.");
+    }
+  }
+
   function downloadCsv(filename: string, rows: GoogleSearchBreakdown[]) {
     const columns: Array<{ key: keyof GoogleSearchBreakdown; label: string }> = [
       { key: "name", label: "Query or page" },
@@ -305,6 +1063,7 @@ export default function AuthPage() {
       const value = await response.json() as UrlInspectionResult & { error?: string };
       if (!response.ok) throw new Error(value.error || "google_url_inspection_failed");
       setUrlInspections((current) => ({ ...current, [url]: value }));
+      setDrawer({ kind: "inspection", url, result: value });
       fetch("/api/google/usage", { credentials: "same-origin", cache: "no-store" }).then((result) => result.ok ? result.json() as Promise<PlanUsage> : null).then((usage) => { if (usage) setPlanUsage(usage); }).catch(() => {});
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_url_inspection_failed";
@@ -465,387 +1224,1436 @@ export default function AuthPage() {
     google_account_mismatch: "Connect the same Google account you use to sign in to OrgaRank.",
     google_connect_failed: "Google data connection could not be completed. Please try again.",
   };
+
   const workspace = auth?.workspaces?.[0];
   const activePlan = auth?.user?.plan || DEFAULT_PLAN;
+  const currentNavLabel = WORKSPACE_NAV.find((item) => item.id === activeSection)?.label || "Overview";
   const trendData = report ? buildDailyTrend({
     range: report.range,
     searchConsoleDaily: report.searchConsole.daily,
     analyticsDaily: report.analytics.daily,
     metric: trendMetric,
   }) : [];
-  const trendMax = Math.max(1, ...trendData.map((point) => point.value));
-  const trendPoints = trendData.map((point, index) => {
-    const x = trendData.length < 2 ? 360 : 18 + (index / (trendData.length - 1)) * 684;
-    const y = 144 - (point.value / trendMax) * 112;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(" ");
+  const halfIndex = Math.floor(trendData.length / 2);
+  const compareActive = compareMode && trendData.length >= 4;
+  const comparePreviousSeries = compareActive ? trendData.slice(0, halfIndex).map((pt) => ({ date: pt.date, value: pt.value })) : [];
+  const compareCurrentSeries = compareActive ? trendData.slice(halfIndex).map((pt) => ({ date: pt.date, value: pt.value })) : [];
+  const periodComparison = compareActive
+    ? buildPeriodComparison({ current: compareCurrentSeries, previous: comparePreviousSeries, metric: "value" })
+    : null;
+  const activeSeriesPoints = compareActive && periodComparison
+    ? periodComparison.aligned.map((row) => ({ date: row.date, value: row.current }))
+    : trendData;
+  const comparePreviousValues = compareActive && periodComparison
+    ? periodComparison.aligned.map((row) => row.previous)
+    : undefined;
+  const gscClicksSpark = report ? report.searchConsole.daily.map((row) => Number(row.clicks || 0)) : [];
+  const ga4SessionsSpark = report ? report.analytics.daily.map((row) => Number(row.sessions || 0)) : [];
   const trendLabel = trendMetric === "clicks" ? "Search clicks" : trendMetric === "impressions" ? "Search impressions" : "GA4 sessions";
-  const sortedQueries = report ? [...report.searchConsole.queries]
+  const brandAnalysis = report ? segmentQueriesByBrand(report.searchConsole.queries, brandTerms) : null;
+  const activeQueryPool = report
+    ? brandSegment === "branded"
+      ? (brandAnalysis?.branded || [])
+      : brandSegment === "non_branded"
+        ? (brandAnalysis?.nonBranded || [])
+        : report.searchConsole.queries
+    : [];
+  const sortedQueries = [...activeQueryPool]
     .filter((item) => item.name.toLowerCase().includes(queryFilter.trim().toLowerCase()))
-    .sort((a, b) => (querySort === "position" ? a.position - b.position : b[querySort] - a[querySort]) || a.name.localeCompare(b.name)) : [];
+    .sort((a, b) => (querySort === "position" ? a.position - b.position : b[querySort] - a[querySort]) || a.name.localeCompare(b.name));
+  const pageAttribution: PageAttributionResult = report
+    ? (report.pageAttribution || joinGscWithGa4LandingPages({
+      gscPages: report.searchConsole.pages,
+      ga4LandingPages: report.analytics.landingPages || [],
+    }))
+    : {
+      rows: [],
+      summary: {
+        matchedPages: 0,
+        gscOnlyPages: 0,
+        totalSessions: 0,
+        totalConversions: 0,
+        averageConversionRate: 0,
+        highTrafficLowConvCount: 0,
+        highConvertingCount: 0,
+        lowEngagementCount: 0,
+      },
+    };
+  const attributionByUrl = new Map<string, PageAttributionRow>(pageAttribution.rows.map((row) => [row.url, row]));
+  const attributionSignalLabels: Record<string, string> = {
+    high_traffic_low_conv: "Review conversion",
+    high_converting: "Top converter",
+    low_engagement: "Low engagement",
+    matched: "Matched",
+    gsc_only: "GSC only",
+  };
   const sortedPages = report ? [...report.searchConsole.pages]
-    .filter((item) => item.name.toLowerCase().includes(pageFilter.trim().toLowerCase()))
+    .filter((item) => {
+      if (!item.name.toLowerCase().includes(pageFilter.trim().toLowerCase())) return false;
+      if (attributionFilter === "all") return true;
+      return attributionByUrl.get(item.name)?.signal === attributionFilter;
+    })
     .sort((a, b) => (pageSort === "position" ? a.position - b.position : b[pageSort] - a[pageSort]) || a.name.localeCompare(b.name)) : [];
+  const anomalyResult = report
+    ? detectDailyAnomalies({
+      searchConsoleDaily: report.searchConsole.daily,
+      analyticsDaily: report.analytics.daily,
+      rules: alertRules,
+    })
+    : { anomalies: [], summary: { criticalCount: 0, warningCount: 0, positiveCount: 0, evaluatedDays: 0 } };
+  const healthScore = computeOrganicHealthScore({
+    searchConsole: report?.searchConsole,
+    analytics: report?.analytics,
+    opportunities: report?.opportunities || [],
+    pageAttribution: report ? pageAttribution : null,
+    contentDecayCount: report?.contentDecay.findings.length || 0,
+    queryDecayCount: report?.queryDecay.findings.length || 0,
+    cannibalizationCount: report?.cannibalization.length || 0,
+    anomalySummary: anomalyResult.summary,
+    nonBrandedClickShare: brandAnalysis && brandAnalysis.brandTerms.length > 0
+      ? brandAnalysis.summary.nonBrandedClickShare
+      : null,
+  });
+  const totalDropAlerts = anomalyResult.summary.criticalCount + anomalyResult.summary.warningCount;
+  const actionPlan = report
+    ? buildPrioritizedActionPlan({
+      opportunities: report.opportunities,
+      pageAttribution,
+      contentDecay: report.contentDecay.findings,
+      cannibalization: report.cannibalization,
+      anomalies: anomalyResult.anomalies,
+      propertyCtr: report.searchConsole.ctr,
+    })
+    : [];
+  const contentGroups = report
+    ? buildContentGroups({
+      pages: report.searchConsole.pages,
+      pageAttribution,
+    })
+    : [];
+  const keywordClusters = report
+    ? buildKeywordClusters({ queries: report.searchConsole.queries, maxClusters: 12 })
+    : [];
+  const portfolioSites = (googleStatus?.searchConsoleProperties || []).map((property) => {
+    const id = property.external_id || property.propertyId || "";
+    return { id, displayName: property.display_name || property.displayName || id };
+  }).filter((item) => item.id);
 
-  return (
-    <main className="auth-page">
-      <div className="auth-top"><a href="/"><Brand /></a><a className="auth-back" href="/">Back to website <ArrowIcon /></a></div>
-      <section className="auth-card" aria-labelledby="auth-title">
-        <div className="auth-card-mark"><Brand compact /></div>
-        {loading ? (
-          <div className="auth-loading" role="status">Checking your session…</div>
-        ) : auth?.authenticated ? (
-          <>
-            <div className="auth-eyebrow"><span /> ACCOUNT READY</div>
-            <h1 id="auth-title">Welcome to your workspace.</h1>
-            <p className="auth-description">You are signed in as <strong>{auth.user?.email}</strong>.</p>
-            {auth.user?.freeGrantEligible === false && <p className="account-retention-note" role="status">The one-time free allowance linked to this Google account has already been claimed. Deleting and recreating the account will not renew it.</p>}
-            <div className="workspace-summary">
-              <span className="workspace-icon"><GridIcon /></span>
-              <span><b>{workspace?.name || "Your workspace"}</b><small>{workspace?.role || "member"} · Personal workspace</small></span>
-              <span className="workspace-status"><CheckIcon /> Ready</span>
+  const maxQueryClicks = Math.max(1, ...sortedQueries.slice(0, 25).map((item) => item.clicks));
+  const maxQueryImpr = Math.max(1, ...sortedQueries.slice(0, 25).map((item) => item.impressions));
+  const maxPageClicks = Math.max(1, ...sortedPages.slice(0, 25).map((item) => item.clicks));
+  const maxPageImpr = Math.max(1, ...sortedPages.slice(0, 25).map((item) => item.impressions));
+
+  const paletteItems: PaletteItem[] = [
+    ...WORKSPACE_NAV_GROUPS.flatMap((group) =>
+      group.items.map((item) => ({
+        id: `nav-${item.id}`,
+        group: group.label,
+        label: item.label,
+        onSelect: () => setActiveSection(item.id),
+      })),
+    ),
+    ...portfolioSites.map((site) => ({
+      id: `site-${site.id}`,
+      group: "Sites",
+      label: site.displayName,
+      hint: "Switch site",
+      onSelect: () => {
+        setSelectedSite(site.id);
+        setReport(null);
+        setActiveSection("overview");
+      },
+    })),
+    {
+      id: "action-compare",
+      group: "Actions",
+      label: compareMode ? "Turn off period comparison" : "Compare period halves",
+      hint: "Overview chart",
+      onSelect: () => {
+        setCompareMode((curr) => !curr);
+        setActiveSection("overview");
+      },
+    },
+    ...(googleStatus?.connected && selectedSite && selectedAnalytics
+      ? [{
+        id: "action-refresh",
+        group: "Actions",
+        label: "Reload live Search Console + GA4 report",
+        hint: "Data",
+        onSelect: () => { loadReport(); },
+      }]
+      : []),
+  ];
+
+  const isDataSection = activeSection !== "account" && activeSection !== "annotations" && activeSection !== "reports" && activeSection !== "alerts" && activeSection !== "watchlist" && activeSection !== "clusters" && activeSection !== "agency";
+
+  /* Authenticated Full SaaS App Shell */
+  if (!loading && auth?.authenticated) {
+    return (
+      <div className="app-shell">
+        <aside className="app-sidebar" aria-label="Workspace navigation">
+          <div className="app-sidebar-brand">
+            <Brand href="/" />
+          </div>
+
+          <button
+            type="button"
+            className="sidebar-cmd-trigger"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Open quick jump command palette"
+          >
+            <SearchIcon />
+            <span>Jump to…</span>
+            <kbd>⌘K</kbd>
+          </button>
+
+          <nav className="app-sidebar-scroll" aria-label="Workspace sections">
+            {WORKSPACE_NAV_GROUPS.map((group) => (
+              <div className="app-sidebar-group" key={group.label}>
+                <div className="app-sidebar-label">{group.label}</div>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`app-nav-item ${activeSection === item.id ? "is-active" : ""}`}
+                      onClick={() => setActiveSection(item.id)}
+                    >
+                      <Icon />
+                      <span>{item.label}</span>
+                      {item.id === "opportunities" && report && (
+                        <small className="app-nav-count">{report.opportunities.length}</small>
+                      )}
+                      {item.id === "watchlist" && (actionPlan.length > 0 || watchlist.length > 0) && (
+                        <small className="app-nav-count">{report ? actionPlan.length : watchlist.length}</small>
+                      )}
+                      {item.id === "alerts" && report && totalDropAlerts > 0 && (
+                        <small className="app-nav-count">{totalDropAlerts}</small>
+                      )}
+                      {item.id === "annotations" && annotations.length > 0 && (
+                        <small className="app-nav-count">{annotations.length}</small>
+                      )}
+                      {item.id === "reports" && shares.length > 0 && (
+                        <small className="app-nav-count">{shares.length}</small>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+
+          <div className="app-sidebar-footer">
+            <div className="app-user-card">
+              <span className="avatar">{(auth.user?.name || auth.user?.email || "OR").slice(0, 2).toUpperCase()}</span>
+              <div className="app-user-meta">
+                <b>{workspace?.name || "Personal workspace"}</b>
+                <small>{auth.user?.email}</small>
+              </div>
             </div>
-            <section className="plan-overview" aria-labelledby="plan-overview-title">
-              <div className="plan-overview-heading">
-                <div><span className="plan-eyebrow">ACCOUNT PLAN</span><h2 id="plan-overview-title">{activePlan.name}</h2><p>Your feature access is enforced by the OrgaRank API.</p></div>
-                <span className="plan-current-badge">Current plan</span>
-              </div>
-              <div className="plan-usage-grid">
-                <div><small>Report refreshes this month</small><b>{planUsage?.usage.reports.used ?? 0} / {activePlan.limits.reportsPerMonth}</b><span>{planUsage?.usage.reports.remaining ?? activePlan.limits.reportsPerMonth} remaining</span></div>
-                <div><small>URL inspections this month</small><b>{planUsage?.usage.urlInspections.used ?? 0} / {activePlan.limits.urlInspectionsPerMonth}</b><span>{activePlan.limits.urlInspectionsPerMonth === 0 ? "Developer plan required" : `${planUsage?.usage.urlInspections.remaining ?? activePlan.limits.urlInspectionsPerMonth} remaining`}</span></div>
-                <div><small>Technical audits this month</small><b>{planUsage?.usage.sitemapAudits.used ?? 0} / {activePlan.limits.sitemapAuditsPerMonth}</b><span>{activePlan.limits.sitemapAuditsPerMonth === 0 ? "Developer plan required" : `${planUsage?.usage.sitemapAudits.remaining ?? activePlan.limits.sitemapAuditsPerMonth} remaining`}</span></div>
-              </div>
-              <div className="plan-comparison-grid">
-                {PLAN_CARDS.map((tier) => (
-                  <article className={`plan-tier-card ${activePlan.key === tier.key ? "is-current" : ""}`} key={tier.key}>
-                    <div><b>{tier.name}</b>{activePlan.key === tier.key && <span>ACTIVE</span>}</div>
-                    <strong>{tier.range}</strong>
-                    <small>{tier.rows}</small>
-                    <small>{tier.reports}</small>
-                    <p>{tier.features}</p>
-                  </article>
-                ))}
-              </div>
-              <small className="plan-provisioning-note">Paid-plan access is not sold or activated in this build. Developer and Pro entitlements must be granted by a verified subscription system; there is no client-side plan switch.</small>
-            </section>
-            <div className="connection-placeholder integration-panel">
-              <div className="connection-heading"><span className="google-mark">G</span><span><b>Google data sources</b><small>One secure connection for Search Console and Analytics 4</small></span></div>
-              {googleNotice && <p className={googleNotice === "google_connected" ? "integration-success" : "integration-error"} role="status">{errorMessages[googleNotice] || "Google data connection needs attention."}</p>}
-              {!googleStatus ? (
-                <p>Checking your Google data connection…</p>
-              ) : !googleStatus.connected ? (
-                <>
-                  <span className="connection-state">NOT CONNECTED</span>
-                  <p>Your account is ready. Connect Google separately when you want to import your Search Console sites and GA4 properties. This requests read-only data access and is not required to create an account.</p>
-                  <a className="auth-primary integration-connect" href="/api/google/connect/start"><span className="google-mark">G</span> Connect Google data <ArrowIcon /></a>
-                </>
+            <button className="auth-secondary app-sidebar-signout" type="button" onClick={signOut} disabled={signingOut}>
+              <LogOutIcon />
+              <span>{signingOut ? "Signing out…" : "Sign out"}</span>
+            </button>
+          </div>
+        </aside>
+
+        <div className="app-main">
+          <header className="app-topbar">
+            <div className="app-breadcrumb">
+              <span>{workspace?.name || "Workspace"}</span>
+              <span aria-hidden="true">/</span>
+              <b>{currentNavLabel}</b>
+            </div>
+            <div className="app-topbar-actions">
+              <button
+                type="button"
+                className="topbar-cmd-btn"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="Open quick jump"
+              >
+                <SearchIcon />
+                <span>Quick jump</span>
+                <kbd>⌘K</kbd>
+              </button>
+              <span className="app-plan-meta">{activePlan.name} plan</span>
+              <a className="auth-back" href="/">
+                <ArrowLeftIcon />
+                <span>Website</span>
+              </a>
+            </div>
+          </header>
+
+          {/* Mobile horizontal navigation strip */}
+          <div className="app-mobile-tabs" role="tablist" aria-label="Workspace sections">
+            {WORKSPACE_NAV.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={activeSection === item.id}
+                className={activeSection === item.id ? "is-active" : ""}
+                onClick={() => setActiveSection(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <main className="app-content">
+            {auth.user?.freeGrantEligible === false && (
+              <p className="account-retention-note auth-inline-alert app-notice" role="status">
+                <InfoIcon />
+                <span>The one-time free allowance linked to this Google account has already been claimed. Deleting and recreating the account will not renew it.</span>
+              </p>
+            )}
+
+            {/* Compact Context Strip when connected; full setup card only when disconnected/checking */}
+            {isDataSection && (
+              !googleStatus || !googleStatus.connected ? (
+                <section className="app-panel">
+                  <div className="connection-heading">
+                    <span className="google-mark-tile"><GoogleBadgeIcon /></span>
+                    <div>
+                      <b>Google data sources</b>
+                      <small>Search Console &amp; Analytics 4 read-only connection</small>
+                    </div>
+                    <span className="connection-state app-conn-badge">
+                      <LockIcon />
+                      <span>Not connected</span>
+                    </span>
+                  </div>
+                  {googleNotice && (
+                    <p className={googleNotice === "google_connected" ? "integration-success auth-inline-alert" : "integration-error auth-inline-alert"} role="status">
+                      {googleNotice === "google_connected" ? <CheckCircleIcon /> : <AlertTriangleIcon />}
+                      <span>{errorMessages[googleNotice] || "Google data connection needs attention."}</span>
+                    </p>
+                  )}
+                  {!googleStatus ? (
+                    <p className="inline-loading">Checking your Google data connection…</p>
+                  ) : (
+                    <div className="app-connect-box">
+                      <p>Connect Google separately when you want to import your verified Search Console sites and GA4 properties. Only read-only access is requested.</p>
+                      <a className="button button-dark" href="/api/google/connect/start">
+                        <span className="google-mark-circle"><GoogleBadgeIcon /></span>
+                        <span>Connect Google data</span>
+                        <ArrowIcon />
+                      </a>
+                    </div>
+                  )}
+                </section>
               ) : (
-                <>
-                  <span className="connection-state integration-connected">CONNECTED</span>
-                  <div className="integration-source">
-                    <b>Google Search Console</b>
-                    <span>{googleStatus.searchConsoleProperties.length} properties discovered</span>
+                <section className="context-strip" aria-label="Report data source controls">
+                  <div className="context-strip-field">
+                    <SearchConsoleIcon />
                     <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); setReport(null); setUrlInspections({}); setSelectedInspectionUrls([]); setInspectionError(""); }}>
-                      <option value="">Select a Search Console property</option>
+                      <option value="">Search Console site…</option>
                       {googleStatus.searchConsoleProperties.map((property) => {
                         const id = property.external_id || property.propertyId || "";
                         return <option key={id} value={id}>{property.display_name || property.displayName || id}</option>;
                       })}
                     </select>
+                    <ChevronDownIcon className="select-chevron" />
                   </div>
-                  <div className="integration-source">
-                    <b>Google Analytics 4</b>
-                    <span>{googleStatus.analyticsProperties.length} properties discovered</span>
+                  <div className="context-strip-field">
+                    <AnalyticsIcon />
                     <select aria-label="Select Google Analytics 4 property" value={selectedAnalytics} onChange={(event) => { setSelectedAnalytics(event.target.value); setReport(null); }}>
-                      <option value="">Select a GA4 property</option>
+                      <option value="">GA4 property…</option>
                       {googleStatus.analyticsProperties.map((property) => {
                         const id = property.external_id || property.propertyId || "";
-                        return <option key={id} value={id}>{property.display_name || property.displayName || id} · {id}</option>;
+                        return <option key={id} value={id}>{property.display_name || property.displayName || id}</option>;
                       })}
                     </select>
+                    <ChevronDownIcon className="select-chevron" />
                   </div>
-                  <div className="integration-report-controls">
-                    <label htmlFor="report-window">Reporting period</label>
-                    <select id="report-window" value={reportWindow} onChange={(event) => { setReportWindow(event.target.value); setReport(null); }}>
-                      <option value="7">Last 7 completed days</option>
-                      <option value="28">Last 28 completed days</option>
-                      <option value="90" disabled={activePlan.maxReportDays < 90}>Last 90 completed days · Developer</option>
-                      <option value="180" disabled={activePlan.maxReportDays < 180}>Last 180 completed days · Pro</option>
-                      <option value="365" disabled={activePlan.maxReportDays < 365}>Last 365 completed days · Pro</option>
-                      <option value="487" disabled={activePlan.maxReportDays < 487}>Last 16 months · Pro</option>
+                  <div className="context-strip-field context-strip-period">
+                    <CalendarIcon />
+                    <select id="report-window" aria-label="Reporting period" value={reportWindow} onChange={(event) => { setReportWindow(event.target.value); setReport(null); }}>
+                      <option value="7">7 days</option>
+                      <option value="28">28 days</option>
+                      <option value="90" disabled={activePlan.maxReportDays < 90}>90 days · Dev</option>
+                      <option value="180" disabled={activePlan.maxReportDays < 180}>180 days · Pro</option>
+                      <option value="365" disabled={activePlan.maxReportDays < 365}>365 days · Pro</option>
+                      <option value="487" disabled={activePlan.maxReportDays < 487}>16 months · Pro</option>
                     </select>
-                    <button className="auth-secondary integration-report-button" type="button" onClick={loadReport} disabled={loadingReport || !selectedSite || !selectedAnalytics}>{loadingReport ? "Loading analytics…" : "Load live report"}</button>
+                    <ChevronDownIcon className="select-chevron" />
                   </div>
-                  {report && <div className="integration-report">
-                    <div><b>Search Console</b><span>{report.searchConsole.clicks.toLocaleString()} clicks</span><small>{report.searchConsole.impressions.toLocaleString()} impressions · {(report.searchConsole.ctr * 100).toFixed(1)}% CTR · position {report.searchConsole.averagePosition.toFixed(1)}</small></div>
-                    <div><b>Google Analytics 4</b><span>{report.analytics.sessions.toLocaleString()} sessions</span><small>{report.analytics.users.toLocaleString()} users · {(report.analytics.engagementRate * 100).toFixed(1)}% engagement · {report.analytics.conversions.toLocaleString()} conversions</small></div>
-                    <section className="trend-panel" aria-labelledby="trend-panel-title">
-                      <div className="trend-panel-heading">
-                        <div><b id="trend-panel-title">Performance trend</b><small>Daily activity across the selected reporting period.</small></div>
-                        <div className="trend-metric-switch" role="group" aria-label="Choose trend metric">
-                          <button type="button" aria-pressed={trendMetric === "clicks"} onClick={() => setTrendMetric("clicks")}>Clicks</button>
-                          <button type="button" aria-pressed={trendMetric === "impressions"} onClick={() => setTrendMetric("impressions")}>Impressions</button>
-                          <button type="button" aria-pressed={trendMetric === "sessions"} onClick={() => setTrendMetric("sessions")}>Sessions</button>
-                        </div>
-                      </div>
-                      <div className="trend-chart-summary"><b>{trendLabel}</b><span>{trendData.reduce((sum, point) => sum + point.value, 0).toLocaleString()} total</span></div>
-                      {trendData.length ? (
-                        <svg className="trend-chart" viewBox="0 0 720 172" role="img" aria-label={`${trendLabel} daily trend from ${trendData[0].date} to ${trendData[trendData.length - 1].date}`}>
-                          <line x1="18" y1="32" x2="702" y2="32" />
-                          <line x1="18" y1="88" x2="702" y2="88" />
-                          <line x1="18" y1="144" x2="702" y2="144" />
-                          <polyline points={trendPoints} />
-                        </svg>
-                      ) : <p className="trend-empty">No daily data is available for this metric in the selected period.</p>}
-                      {trendData.length > 0 && <div className="trend-chart-dates"><span>{new Date(`${trendData[0].date}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}</span><span>{new Date(`${trendData[trendData.length - 1].date}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}</span></div>}
-                      <small className="trend-chart-note">Dates without a returned Google row are shown as zero. Use the metric switch to compare Search Console and GA4 trends.</small>
-                    </section>
-                    {activePlan.features.searchIntent && (
-                      <section className="plan-insight-panel" aria-labelledby="intent-panel-title">
-                        <div className="seo-opportunities-heading"><div><b id="intent-panel-title">Search intent groups</b><span>Rule-based query classification to help prioritize content types; labels are heuristic, not definitive intent.</span></div><span>{report.intentGroups.length} groups</span></div>
-                        <div className="plan-insight-grid">
-                          {report.intentGroups.map((group) => <article key={group.intent}><b>{group.intent.replaceAll("_", " ")}</b><strong>{group.impressions.toLocaleString()} impressions</strong><small>{group.queryCount} queries · {group.clicks.toLocaleString()} clicks · position {group.averagePosition.toFixed(1)}</small><span>{group.examples.join(" · ")}</span></article>)}
-                        </div>
-                      </section>
-                    )}
-                    {activePlan.features.countryDeviceBreakdown && (
-                      <section className="plan-insight-panel" aria-labelledby="segment-panel-title">
-                        <div className="seo-opportunities-heading"><div><b id="segment-panel-title">Audience search segments</b><span>Search Console country and device performance.</span></div></div>
-                        <div className="plan-insight-grid">
-                          <article><b>Top countries</b>{report.searchConsole.countryBreakdown.slice(0, 5).map((item) => <span key={item.name}>{item.name} · {item.impressions.toLocaleString()} impressions · {item.clicks.toLocaleString()} clicks</span>)}</article>
-                          <article><b>Devices</b>{report.searchConsole.deviceBreakdown.map((item) => <span key={item.name}>{item.name} · {item.impressions.toLocaleString()} impressions · {item.clicks.toLocaleString()} clicks</span>)}</article>
-                        </div>
-                      </section>
-                    )}
-                    <div className="integration-breakdowns">
-                      <section className="integration-breakdown">
-                        <div className="integration-breakdown-heading">
-                          <div><b>Top search queries</b><small>Showing {Math.min(25, sortedQueries.length)} of {sortedQueries.length} filtered rows</small></div>
-                          {activePlan.features.csvExport ? <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-queries.csv", sortedQueries)} disabled={!sortedQueries.length}>Export all CSV</button> : <span className="plan-locked-label">Developer feature</span>}
-                        </div>
-                        <div className="report-table-controls">
-                          <input type="search" aria-label="Filter search queries" placeholder="Filter queries…" value={queryFilter} onChange={(event) => setQueryFilter(event.target.value)} />
-                          <select aria-label="Sort search queries" value={querySort} onChange={(event) => setQuerySort(event.target.value as typeof querySort)}>
-                            <option value="clicks">Sort: clicks</option><option value="impressions">Sort: impressions</option><option value="ctr">Sort: CTR</option><option value="position">Sort: position</option>
-                          </select>
-                        </div>
-                        {sortedQueries.length ? <div className="integration-table-wrap"><table><thead><tr><th>Query</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{sortedQueries.slice(0, 25).map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No query rows were returned for this period.</p>}
-                      </section>
-                      <section className="integration-breakdown">
-                        <div className="integration-breakdown-heading">
-                          <div><b>Top pages</b><small>Showing {Math.min(25, sortedPages.length)} of {sortedPages.length} filtered rows</small></div>
-                          {activePlan.features.csvExport ? <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-pages.csv", sortedPages)} disabled={!sortedPages.length}>Export all CSV</button> : <span className="plan-locked-label">Developer feature</span>}
-                        </div>
-                        <div className="report-table-controls">
-                          <input type="search" aria-label="Filter pages" placeholder="Filter page URLs…" value={pageFilter} onChange={(event) => setPageFilter(event.target.value)} />
-                          <select aria-label="Sort pages" value={pageSort} onChange={(event) => setPageSort(event.target.value as typeof pageSort)}>
-                            <option value="clicks">Sort: clicks</option><option value="impressions">Sort: impressions</option><option value="ctr">Sort: CTR</option><option value="position">Sort: position</option>
-                          </select>
-                        </div>
-                        {activePlan.features.urlInspection ? <small>Inspect URL checks Google's indexed version only; it does not test the live page or request indexing. Each inspection uses your monthly URL Inspection allowance.</small> : <div className="plan-locked-feature"><b>Developer feature · Google URL Inspection</b><span>Inspect Google's indexed version for individual pages. Developer includes 25 inspections/month; Pro includes 500.</span></div>}
-                        {activePlan.features.bulkUrlInspection && <div className="bulk-inspection-controls"><button className="report-export-button" type="button" onClick={inspectSelectedUrls} disabled={!selectedInspectionUrls.length || Boolean(inspectingUrl)}>Inspect selected ({selectedInspectionUrls.length}/20)</button><small>Pro bulk mode · up to 20 URLs per batch · processed sequentially to respect Google's API quota.</small></div>}
-                        <div className="technical-audit-controls">
-                          {activePlan.features.technicalSeoAudit
-                            ? <button className="report-export-button" type="button" onClick={runTechnicalAudit} disabled={runningTechnicalAudit || Boolean(inspectingUrl) || !sortedPages.length}>{runningTechnicalAudit ? "Auditing…" : `Run Technical SEO Audit · sample ${Math.min(activePlan.key === "pro" ? 20 : 10, sortedPages.length)} URLs`}</button>
-                            : <span className="plan-locked-label">Developer feature · Sitemap and indexability audit</span>}
-                          <small>Checks Search Console sitemap health and a bounded sample of indexed URLs. Developer: 10 URLs · Pro: 20 URLs. URL checks use your existing monthly inspection allowance.</small>
-                        </div>
-                        {technicalAuditError && <p className="integration-error" role="alert">{technicalAuditError}</p>}
-                        {technicalAudit && <section className="technical-audit-results" aria-label="Technical SEO audit results">
-                          <div className="technical-audit-heading"><b>Technical SEO Audit</b><span>{new Date(technicalAudit.generatedAt).toLocaleString()}</span></div>
-                          <div className="technical-audit-summary">
-                            <div><small>Sitemaps</small><b>{technicalAudit.sitemapSummary.count}</b></div>
-                            <div><small>Submitted URLs</small><b>{technicalAudit.sitemapSummary.submitted.toLocaleString()}</b></div>
-                            <div><small>Indexed URLs</small><b>{technicalAudit.sitemapSummary.indexed.toLocaleString()}</b></div>
-                            <div><small>Sitemap errors</small><b>{technicalAudit.sitemapSummary.errors}</b></div>
-                            <div><small>Sample inspected</small><b>{technicalAudit.inspectedUrlCount}</b></div>
-                            <div><small>Findings</small><b>{technicalAudit.findings.length}</b></div>
-                          </div>
-                          {technicalAudit.findings.length ? <div className="technical-audit-findings">{technicalAudit.findings.map((finding, index) => <article key={`${finding.id}-${index}`}><div><b>{finding.title}</b><span className={`audit-severity ${finding.severity}`}>{finding.severity}</span></div>{finding.target && <small>{finding.target}</small>}<p>{finding.evidence}</p><small>Recommended review: {finding.recommendation}</small></article>)}</div> : <p>No issues were detected in the submitted sitemaps or sampled URLs. This is not a full-site crawl.</p>}
-                          {technicalAudit.sitemaps.length > 0 && <div className="technical-audit-sitemaps"><b>Submitted sitemaps</b>{technicalAudit.sitemaps.map((sitemap) => <div key={sitemap.path}><span>{sitemap.path}</span><small>{sitemap.errors} errors · {sitemap.warnings} warnings · {sitemap.contents.reduce((total, item) => total + item.indexed, 0).toLocaleString()} indexed</small></div>)}</div>}
-                          <small className="technical-audit-scope">{technicalAudit.scopeNote}</small>
-                        </section>}
-                        {sortedPages.length ? <div className="integration-table-wrap"><table><thead><tr>{activePlan.features.bulkUrlInspection && <th>Select</th>}<th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th>{activePlan.features.urlInspection && <th>Google index</th>}</tr></thead><tbody>{sortedPages.slice(0, 25).map((item) => <tr key={item.name}>{activePlan.features.bulkUrlInspection && <td><input type="checkbox" aria-label={`Select ${item.name} for bulk URL inspection`} checked={selectedInspectionUrls.includes(item.name)} disabled={!selectedInspectionUrls.includes(item.name) && selectedInspectionUrls.length >= 20} onChange={(event) => setSelectedInspectionUrls((current) => event.target.checked ? [...current, item.name] : current.filter((value) => value !== item.name))} /></td>}<td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td>{activePlan.features.urlInspection && <td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td>}</tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
-                        {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
-                        {Object.entries(urlInspections).map(([url, result]) => (
-                          <article className="url-inspection-result" key={url}>
-                            <div className="url-inspection-heading"><b>{url}</b><span className={`url-verdict ${result.indexStatus.verdict.toLowerCase()}`}>{result.indexStatus.verdict}</span></div>
-                            <p>{result.indexStatus.coverageState || "Google has not provided a coverage state for this URL."}</p>
-                            <div className="url-inspection-grid">
-                              <span>Robots: <b>{result.indexStatus.robotsTxtState || "—"}</b></span>
-                              <span>Indexing: <b>{result.indexStatus.indexingState || "—"}</b></span>
-                              <span>Fetch: <b>{result.indexStatus.pageFetchState || "—"}</b></span>
-                              <span>Rich results: <b>{result.richResultsVerdict || "—"}</b></span>
-                            </div>
-                            {result.indexStatus.lastCrawlTime && <small>Last crawled: {new Date(result.indexStatus.lastCrawlTime).toLocaleString()}</small>}
-                            {result.indexStatus.googleCanonical && result.indexStatus.userCanonical && result.indexStatus.googleCanonical !== result.indexStatus.userCanonical && <p className="url-canonical-warning">Canonical mismatch: Google selected {result.indexStatus.googleCanonical}, while the page declares {result.indexStatus.userCanonical}.</p>}
-                            {result.inspectionResultLink && <a className="url-inspection-link" href={result.inspectionResultLink} target="_blank" rel="noreferrer">Open full inspection in Search Console</a>}
-                          </article>
-                        ))}
-                      </section>
+                  <button className="button button-dark context-strip-load" type="button" onClick={loadReport} disabled={loadingReport || !selectedSite || !selectedAnalytics}>
+                    <BarChartIcon />
+                    <span>{loadingReport ? "Loading…" : "Load report"}</span>
+                  </button>
+                  <div className="context-strip-icons">
+                    <button type="button" className="context-icon-btn" onClick={discoverProperties} disabled={discovering} title="Refresh Google properties" aria-label="Refresh properties">
+                      <RefreshIcon className={discovering ? "spin-icon" : ""} />
+                    </button>
+                    <button type="button" className="context-icon-btn" onClick={disconnectGoogle} disabled={disconnecting} title="Disconnect Google" aria-label="Disconnect Google">
+                      <UnlinkIcon />
+                    </button>
+                  </div>
+                  {googleStatus.error && <p className="integration-error context-strip-error">{googleStatus.error}</p>}
+                  {googleNotice && googleNotice === "google_connected" && (
+                    <p className="integration-success context-strip-error" role="status">{errorMessages[googleNotice]}</p>
+                  )}
+                </section>
+              )
+            )}
+
+            {/* Loading skeleton while fetching live report */}
+            {isDataSection && loadingReport && <WorkspaceReportSkeleton />}
+
+            {/* Empty prompt when connected but no report loaded */}
+            {isDataSection && googleStatus?.connected && !report && !loadingReport && (
+              <div className="app-empty-state">
+                <PulseIcon />
+                <b>Ready to load your search picture</b>
+                <p>Select a Search Console site, GA4 property, and reporting window in the bar above, then click Load report.</p>
+                <button
+                  type="button"
+                  className="button button-dark"
+                  disabled={!selectedSite || !selectedAnalytics}
+                  onClick={loadReport}
+                >
+                  <BarChartIcon />
+                  <span>Load live report</span>
+                </button>
+              </div>
+            )}
+
+            <div className="app-section-enter" key={activeSection}>
+            {/* Overview */}
+            {activeSection === "overview" && report && (
+              <div className="app-section-stack">
+                <div className="report-kpi-row">
+                  <div className="report-kpi-card report-kpi-with-spark">
+                    <div>
+                      <b>Search Console</b>
+                      <span><AnimatedNumber value={report.searchConsole.clicks} /> clicks</span>
+                      <small>{report.searchConsole.impressions.toLocaleString()} impressions · {(report.searchConsole.ctr * 100).toFixed(1)}% CTR · pos {report.searchConsole.averagePosition.toFixed(1)}</small>
                     </div>
-                    <section className="seo-opportunities" aria-labelledby="seo-opportunities-title">
-                      <div className="seo-opportunities-heading">
-                        <div><b id="seo-opportunities-title">SEO opportunities</b><span>Priorities generated from this property's actual Search Console data.</span></div>
-                        <span>{report.opportunities.length} found</span>
-                      </div>
-                      {report.opportunities.length ? report.opportunities.map((item) => (
-                        <article className="seo-opportunity" key={item.id}>
-                          <div className="seo-opportunity-top">
-                            <span className={`seo-priority ${item.priority}`}>{item.priority} priority</span>
-                            <span className="seo-opportunity-kind">{item.type.replaceAll("_", " ")}</span>
-                          </div>
-                          <b className="seo-opportunity-target">{item.target}</b>
-                          <p>{item.reason}</p>
-                          <div className="seo-opportunity-evidence">
-                            <span>{item.evidence.impressions.toLocaleString()} impressions</span>
-                            <span>{item.evidence.clicks.toLocaleString()} clicks</span>
-                            <span>{(item.evidence.ctr * 100).toFixed(1)}% CTR</span>
-                            <span>Position {item.evidence.position.toFixed(1)}</span>
-                          </div>
-                          {item.evidence.propertyCtr !== undefined && <small>Compared with this property's overall CTR of {(item.evidence.propertyCtr * 100).toFixed(1)}%.</small>}
-                          <div className="seo-opportunity-action"><b>Suggested next step</b><span>{item.nextStep}</span></div>
-                        </article>
-                      )) : <p>No qualifying opportunities were found in the returned rows for this date range. This does not mean the site has no SEO issues.</p>}
-                    </section>
-{activePlan.features.keywordCannibalization ? (
-                    <section className="cannibalization-tool" aria-labelledby="cannibalization-title">
-                      <div className="seo-opportunities-heading">
-                        <div><b id="cannibalization-title">Keyword cannibalization</b><span>Potential query overlap detected from Search Console query-to-page data.</span></div>
-                        <span>{report.cannibalization.length} flagged</span>
-                      </div>
-                      {report.cannibalization.length ? report.cannibalization.map((finding) => (
-                        <article className="cannibalization-card" key={finding.id}>
-                          <div className="seo-opportunity-top">
-                            <span className={`seo-priority ${finding.signal === "stronger" ? "high" : "medium"}`}>{finding.signal === "stronger" ? "Review first" : "Monitor"}</span>
-                            <span className="seo-opportunity-kind">{finding.pageCount} landing pages</span>
-                          </div>
-                          <b className="seo-opportunity-target">{finding.query}</b>
-                          <p>{finding.reason}</p>
-                          <div className="seo-opportunity-evidence">
-                            <span>{finding.totalImpressions.toLocaleString()} impressions</span>
-                            <span>{finding.totalClicks.toLocaleString()} clicks</span>
-                            <span>{(finding.distribution.leadingPageShare * 100).toFixed(0)}% leading page share</span>
-                          </div>
-                          <div className="cannibalization-pages">
-                            {finding.pages.map((page) => (
-                              <div key={page.url}>
-                                <span>{page.url}</span>
-                                <small>{page.impressions.toLocaleString()} impressions · position {page.position.toFixed(1)}</small>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="seo-opportunity-action"><b>Recommended review</b><span>{finding.recommendation}</span></div>
-                        </article>
-                      )) : <p>No potential query overlap met the minimum data thresholds in the returned rows. This is not a site-wide guarantee that cannibalization is absent.</p>}
-                      <small>These are review signals, not proof of a ranking conflict. Search Console returns a bounded top-row dataset.</small>
-                    </section>
-
-                    ) : (
-                      <div className="plan-locked-feature"><b>Developer feature · Keyword cannibalization</b><span>Upgrade to Developer for query-to-page overlap analysis across your Search Console data.</span></div>
-                    )}
-{activePlan.features.contentDecay ? (
-                    <section className="content-decay-tool" aria-labelledby="content-decay-title">
-                      <div className="seo-opportunities-heading">
-                        <div><b id="content-decay-title">Content decay monitor</b><span>Period-over-period declines in organic search performance.</span></div>
-                        <span>{report.contentDecay.findings.length} flagged</span>
-                      </div>
-                      <p className="content-decay-period">Compared with {report.contentDecay.previousRange.startDate} – {report.contentDecay.previousRange.endDate}</p>
-                      {report.contentDecay.findings.length ? report.contentDecay.findings.map((finding) => (
-                        <article className="content-decay-card" key={finding.id}>
-                          <div className="seo-opportunity-top">
-                            <span className={`seo-priority ${finding.signal === "stronger" ? "high" : "medium"}`}>{finding.signal === "stronger" ? "Priority review" : "Review"}</span>
-                          </div>
-                          <b className="seo-opportunity-target">{finding.url}</b>
-                          <div className="content-decay-comparison">
-                            <div><small>Previous clicks</small><b>{finding.previous.clicks.toLocaleString()}</b><small>{finding.previous.impressions.toLocaleString()} impressions</small></div>
-                            <div><small>Current clicks</small><b>{finding.current.clicks.toLocaleString()}</b><small>{finding.current.impressions.toLocaleString()} impressions</small></div>
-                            <div><small>Impressions change</small><b className="content-decay-negative">{(finding.changes.impressionsPercent * 100).toFixed(0)}%</b><small>Average position {finding.previous.position.toFixed(1)} → {finding.current.position.toFixed(1)}</small></div>
-                          </div>
-                          <p>{finding.reason}</p>
-                          <div className="seo-opportunity-action"><b>Recommended review</b><span>{finding.recommendation}</span></div>
-                        </article>
-                      )) : <p>No significant declines met the comparison thresholds for pages present in both periods.</p>}
-                      <small>{report.contentDecay.coverageNote} Declines can reflect seasonality, demand shifts or reporting changes; review before editing content.</small>
-                    </section>
-
-                    ) : (
-                      <div className="plan-locked-feature"><b>Developer feature · Content decay</b><span>Compare landing-page performance against the previous equal-length reporting period.</span></div>
-                    )}
-{activePlan.features.queryDecay ? (
-                    <section className="content-decay-tool" aria-labelledby="query-decay-title">
-                      <div className="seo-opportunities-heading">
-                        <div><b id="query-decay-title">Search query decline monitor</b><span>Queries losing organic visibility compared with the previous equal-length period.</span></div>
-                        <span>{report.queryDecay.findings.length} flagged</span>
-                      </div>
-                      <p className="content-decay-period">Compared with {report.queryDecay.previousRange.startDate} – {report.queryDecay.previousRange.endDate}</p>
-                      {report.queryDecay.findings.length ? report.queryDecay.findings.map((finding) => (
-                        <article className="content-decay-card" key={finding.id}>
-                          <div className="seo-opportunity-top">
-                            <span className={`seo-priority ${finding.signal === "stronger" ? "high" : "medium"}`}>{finding.signal === "stronger" ? "Priority review" : "Review"}</span>
-                          </div>
-                          <b className="seo-opportunity-target">{finding.query}</b>
-                          <div className="content-decay-comparison">
-                            <div><small>Previous clicks</small><b>{finding.previous.clicks.toLocaleString()}</b><small>{finding.previous.impressions.toLocaleString()} impressions</small></div>
-                            <div><small>Current clicks</small><b>{finding.current.clicks.toLocaleString()}</b><small>{finding.current.impressions.toLocaleString()} impressions</small></div>
-                            <div><small>Impressions change</small><b className="content-decay-negative">{(finding.changes.impressionsPercent * 100).toFixed(0)}%</b><small>Average position {finding.previous.position.toFixed(1)} → {finding.current.position.toFixed(1)}</small></div>
-                          </div>
-                          <p>{finding.reason}</p>
-                          <div className="seo-opportunity-action"><b>Recommended review</b><span>{finding.recommendation}</span></div>
-                        </article>
-                      )) : <p>No significant query declines met the comparison thresholds.</p>}
-                      <small>{report.queryDecay.coverageNote} Search demand and seasonality can change; review before editing pages.</small>
-                    </section>
-
-                    ) : (
-                      <div className="plan-locked-feature"><b>Developer feature · Search query decline</b><span>Find queries losing impressions, clicks or ranking visibility against the previous period.</span></div>
-                    )}
-                    <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Opportunities use transparent product heuristics on the returned top rows; they are not ranking guarantees or traffic forecasts.</small>
-                  </div>}
-                  {googleStatus.error && <p className="integration-error">{googleStatus.error}</p>}
-                  <div className="integration-actions">
-                    <button className="auth-secondary" type="button" onClick={discoverProperties} disabled={discovering}>{discovering ? "Discovering…" : "Refresh properties"}</button>
-                    <button className="auth-secondary" type="button" onClick={disconnectGoogle} disabled={disconnecting}>{disconnecting ? "Disconnecting…" : "Disconnect Google"}</button>
+                    <KpiSparkline values={gscClicksSpark} color="#526b3d" />
                   </div>
-                </>
-              )}
-            </div>
-            <button className="auth-secondary" type="button" onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button>
-            <section className="account-danger-zone" aria-labelledby="delete-account-title">
-              <h2 id="delete-account-title">Delete account</h2>
-              <p>Permanently delete your OrgaRank account, personal workspace, sessions and locally stored Google connection data. Google token revocation is attempted before local deletion.</p>
-              <p className="account-retention-note">Deleting and recreating an account does not reset a one-time free allowance. A one-way hash of your Google account identifier is retained for up to 24 months after deletion to prevent repeated free sign-ups. See the <a href="/privacy.html">Privacy Policy</a>.</p>
-              {!showDeleteAccount ? (
-                <button className="account-delete-trigger" type="button" onClick={() => setShowDeleteAccount(true)}>Delete my account</button>
-              ) : (
-                <div className="account-delete-confirm">
-                  <label htmlFor="delete-account-confirmation">Type DELETE to confirm</label>
-                  <input id="delete-account-confirmation" className="account-delete-input" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} autoComplete="off" />
-                  {deleteError && <p className="integration-error" role="alert">{deleteError}</p>}
-                  <div className="account-delete-actions">
-                    <button className="auth-secondary" type="button" onClick={() => { setShowDeleteAccount(false); setDeleteConfirmation(""); setDeleteError(""); }} disabled={deletingAccount}>Cancel</button>
-                    <button className="account-delete-trigger" type="button" onClick={deleteAccount} disabled={deletingAccount || deleteConfirmation !== "DELETE"}>{deletingAccount ? "Deleting…" : "Permanently delete account"}</button>
+                  <div className="report-kpi-card report-kpi-with-spark">
+                    <div>
+                      <b>Google Analytics 4</b>
+                      <span><AnimatedNumber value={report.analytics.sessions} /> sessions</span>
+                      <small>{report.analytics.users.toLocaleString()} users · {(report.analytics.engagementRate * 100).toFixed(1)}% engagement · {report.analytics.conversions.toLocaleString()} conv.</small>
+                    </div>
+                    <KpiSparkline values={ga4SessionsSpark} color="#5a7799" />
                   </div>
                 </div>
+
+                {report.opportunities.length > 0 && (() => {
+                  const topOpp = report.opportunities[0];
+                  const topImpact = estimateOpportunityImpact(topOpp, report.searchConsole.ctr);
+                  return (
+                    <section className="insight-hero-card" aria-label="Highest leverage opportunity">
+                      <div className="insight-hero-copy">
+                        <span className="insight-hero-eyebrow">
+                          <span className="live-pulse-dot" aria-hidden="true" />
+                          Top growth opportunity
+                        </span>
+                        <b>{topOpp.target}</b>
+                        <p>
+                          {topImpact.estimatedExtraClicks > 0
+                            ? `Estimated +~${topImpact.estimatedExtraClicks.toLocaleString()} additional clicks per window at ${(topImpact.targetCtr * 100).toFixed(1)}% target CTR.`
+                            : topOpp.reason}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="insight-hero-btn"
+                        onClick={() => setDrawer({ kind: "opportunity", item: topOpp })}
+                      >
+                        <span>Inspect opportunity</span>
+                        <ArrowIcon />
+                      </button>
+                    </section>
+                  );
+                })()}
+
+                <section className="app-panel health-score-panel" aria-label="Organic health score">
+                  <div className="health-score-main">
+                    <div className="health-score-lead">
+                      <HealthScoreRing score={healthScore.score} />
+                      <div>
+                        <span className="plan-eyebrow">Organic health score</span>
+                        <div className="health-score-figure">
+                          <strong>{healthScore.score}</strong>
+                          <span>/ 100</span>
+                          <em>{healthScore.grade}</em>
+                        </div>
+                        <small>Computed transparently from CTR, traffic stability, opportunities, engagement, and brand mix.</small>
+                      </div>
+                    </div>
+                    <button type="button" className="auth-secondary" onClick={() => setActiveSection("alerts")}>
+                      <PulseIcon />
+                      <span>{totalDropAlerts > 0 ? `Review ${totalDropAlerts} alerts` : "Alerts & history"}</span>
+                    </button>
+                  </div>
+                  <div className="health-score-factors">
+                    {healthScore.factors.map((factor) => (
+                      <div key={factor.key} className="health-factor-row">
+                        <div className="health-factor-head">
+                          <b>{factor.label}</b>
+                          <span className="mono-target">{factor.score}/{factor.maxScore}</span>
+                        </div>
+                        <div className="health-factor-track" aria-hidden="true">
+                          <span style={{ width: `${Math.round((factor.score / factor.maxScore) * 100)}%` }} />
+                        </div>
+                        <small>{factor.detail}</small>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="trend-panel" aria-labelledby="trend-panel-title">
+                  <div className="trend-panel-heading">
+                    <div>
+                      <b id="trend-panel-title">Performance trend</b>
+                      <small>Daily activity across {report.range.startDate} – {report.range.endDate}.</small>
+                    </div>
+                    <div className="trend-controls-row">
+                      <div className="trend-metric-switch" role="group" aria-label="Choose trend metric">
+                        <button type="button" aria-pressed={trendMetric === "clicks"} onClick={() => setTrendMetric("clicks")}>Clicks</button>
+                        <button type="button" aria-pressed={trendMetric === "impressions"} onClick={() => setTrendMetric("impressions")}>Impressions</button>
+                        <button type="button" aria-pressed={trendMetric === "sessions"} onClick={() => setTrendMetric("sessions")}>Sessions</button>
+                      </div>
+                      <button
+                        type="button"
+                        className={`trend-compare-toggle ${compareActive ? "is-active" : ""}`}
+                        aria-pressed={compareActive}
+                        disabled={trendData.length < 4}
+                        onClick={() => setCompareMode((curr) => !curr)}
+                      >
+                        <GitCompareIcon />
+                        <span>Compare halves</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="trend-chart-summary">
+                    <b>{trendLabel}</b>
+                    <span>{trendData.reduce((sum, point) => sum + point.value, 0).toLocaleString()} total</span>
+                  </div>
+                  {compareActive && periodComparison && (
+                    <div className="compare-delta-strip" role="status">
+                      <span>Recent half: <b>{periodComparison.currentTotal.toLocaleString()}</b></span>
+                      <span>Prior half: <b>{periodComparison.previousTotal.toLocaleString()}</b></span>
+                      <span className={periodComparison.delta >= 0 ? "snapshot-delta positive" : "snapshot-delta negative"}>
+                        {periodComparison.delta >= 0 ? "+" : ""}{periodComparison.delta.toLocaleString()}
+                        {periodComparison.deltaPercent !== null ? ` (${periodComparison.deltaPercent >= 0 ? "+" : ""}${(periodComparison.deltaPercent * 100).toFixed(1)}%)` : ""}
+                      </span>
+                    </div>
+                  )}
+                  <SmoothTrendChart
+                    label={trendLabel}
+                    points={activeSeriesPoints}
+                    previousValues={comparePreviousValues}
+                  />
+                  <small className="trend-chart-note">Hover any point for exact daily numbers. Toggle Compare halves to overlay the prior half of the selected period.</small>
+                </section>
+
+                <PositionDistributionChart queries={report.searchConsole.queries} />
+
+                {activePlan.features.searchIntent && (
+                  <section className="app-panel">
+                    <div className="seo-opportunities-heading">
+                      <div>
+                        <b><LayersIcon /> Search intent groups</b>
+                        <span>Rule-based query classification to help prioritize content types.</span>
+                      </div>
+                      <span>{report.intentGroups.length} groups</span>
+                    </div>
+                    <div className="plan-insight-grid">
+                      {report.intentGroups.map((group) => (
+                        <article key={group.intent}>
+                          <b>{group.intent.replaceAll("_", " ")}</b>
+                          <strong>{group.impressions.toLocaleString()} impressions</strong>
+                          <small>{group.queryCount} queries · {group.clicks.toLocaleString()} clicks · position {group.averagePosition.toFixed(1)}</small>
+                          <span>{group.examples.join(" · ")}</span>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {activePlan.features.countryDeviceBreakdown && (
+                  <section className="app-panel">
+                    <div className="seo-opportunities-heading">
+                      <div>
+                        <b><GlobeIcon /> Audience search segments</b>
+                        <span>Search Console country and device performance.</span>
+                      </div>
+                    </div>
+                    <div className="plan-insight-grid">
+                      <article>
+                        <b>Top countries</b>
+                        {report.searchConsole.countryBreakdown.slice(0, 5).map((item) => (
+                          <span key={item.name}>{item.name} · {item.impressions.toLocaleString()} impressions · {item.clicks.toLocaleString()} clicks</span>
+                        ))}
+                      </article>
+                      <article>
+                        <b>Devices</b>
+                        {report.searchConsole.deviceBreakdown.map((item) => {
+                          const lower = item.name.toLowerCase();
+                          const DeviceIcon = lower.includes("mobile")
+                            ? SmartphoneIcon
+                            : lower.includes("tablet")
+                              ? TabletIcon
+                              : MonitorIcon;
+                          return (
+                            <span key={item.name} className="device-segment-row">
+                              <DeviceIcon />
+                              <span>{item.name} · {item.impressions.toLocaleString()} impr · {item.clicks.toLocaleString()} clicks</span>
+                            </span>
+                          );
+                        })}
+                      </article>
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {/* Queries */}
+            {activeSection === "queries" && report && (
+              <div className="app-section-stack">
+                <section className="app-panel">
+                  <div className="seo-opportunities-heading">
+                    <div>
+                      <b>Branded vs Non-Branded</b>
+                      <span>Separate brand-name searches from organic discovery queries using your own brand terms.</span>
+                    </div>
+                    <div className="trend-metric-switch" role="group" aria-label="Filter queries by brand segment">
+                      <button type="button" aria-pressed={brandSegment === "all"} onClick={() => setBrandSegment("all")}>All</button>
+                      <button type="button" aria-pressed={brandSegment === "non_branded"} onClick={() => setBrandSegment("non_branded")}>Non-Branded</button>
+                      <button type="button" aria-pressed={brandSegment === "branded"} onClick={() => setBrandSegment("branded")}>Branded</button>
+                    </div>
+                  </div>
+
+                  <div className="brand-terms-bar">
+                    <input
+                      type="text"
+                      aria-label="Brand terms"
+                      placeholder="Enter brand terms separated by commas (e.g. orgarank, orga rank)"
+                      value={brandTermsInput}
+                      onChange={(event) => { setBrandTermsInput(event.target.value); setBrandTermsStatus(""); }}
+                    />
+                    <button className="auth-secondary" type="button" onClick={saveBrandTerms} disabled={savingBrandTerms}>
+                      <span>{savingBrandTerms ? "Saving…" : "Save brand terms"}</span>
+                    </button>
+                  </div>
+                  {brandTermsStatus && <small className="brand-terms-status">{brandTermsStatus}</small>}
+
+                  {brandAnalysis && brandAnalysis.brandTerms.length > 0 && (
+                    <div className="brand-split-visual-row">
+                      <BrandSplitDonut
+                        brandedClicks={brandAnalysis.summary.brandedClicks}
+                        nonBrandedClicks={brandAnalysis.summary.nonBrandedClicks}
+                      />
+                      <div className="brand-split-grid">
+                        <div>
+                          <small>Non-Branded clicks</small>
+                          <b>{brandAnalysis.summary.nonBrandedClicks.toLocaleString()}</b>
+                          <span>{(brandAnalysis.summary.nonBrandedClickShare * 100).toFixed(1)}% share · {brandAnalysis.summary.nonBrandedQueries} queries</span>
+                        </div>
+                        <div>
+                          <small>Branded clicks</small>
+                          <b>{brandAnalysis.summary.brandedClicks.toLocaleString()}</b>
+                          <span>{(brandAnalysis.summary.brandedClickShare * 100).toFixed(1)}% share · {brandAnalysis.summary.brandedQueries} queries</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                <section className="app-panel">
+                  <div className="integration-breakdown-heading">
+                    <div>
+                      <b>Top search queries</b>
+                      <small>Showing {Math.min(25, sortedQueries.length)} of {sortedQueries.length} filtered rows</small>
+                    </div>
+                    {activePlan.features.csvExport ? (
+                      <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-queries.csv", sortedQueries)} disabled={!sortedQueries.length}>
+                        <DownloadIcon />
+                        <span>Export all CSV</span>
+                      </button>
+                    ) : <span className="plan-locked-label">Developer feature</span>}
+                  </div>
+                  <div className="report-table-controls" style={{ marginTop: 12 }}>
+                    <input type="search" aria-label="Filter search queries" placeholder="Filter queries…" value={queryFilter} onChange={(event) => setQueryFilter(event.target.value)} />
+                    <div className="select-wrap">
+                      <select aria-label="Sort search queries" value={querySort} onChange={(event) => setQuerySort(event.target.value as typeof querySort)}>
+                        <option value="clicks">Sort: clicks</option>
+                        <option value="impressions">Sort: impressions</option>
+                        <option value="ctr">Sort: CTR</option>
+                        <option value="position">Sort: position</option>
+                      </select>
+                      <ChevronDownIcon className="select-chevron" />
+                    </div>
+                  </div>
+                  {sortedQueries.length ? (
+                    <div className="integration-table-wrap" style={{ marginTop: 12 }}>
+                      <table>
+                        <thead><tr><th>Query</th><th className="num">Clicks</th><th className="num">Impressions</th><th className="num">CTR</th><th className="num">Position</th></tr></thead>
+                        <tbody>
+                          {sortedQueries.slice(0, 25).map((item) => {
+                            const clickPct = Math.round((item.clicks / maxQueryClicks) * 100);
+                            const imprPct = Math.round((item.impressions / maxQueryImpr) * 100);
+                            return (
+                              <tr key={item.name}>
+                                <td title={item.name}>{item.name}</td>
+                                <td className="num micro-bar-cell" style={{ ["--bar-pct" as string]: `${clickPct}%` }}>{item.clicks.toLocaleString()}</td>
+                                <td className="num micro-bar-cell is-soft" style={{ ["--bar-pct" as string]: `${imprPct}%` }}>{item.impressions.toLocaleString()}</td>
+                                <td className="num">{(item.ctr * 100).toFixed(1)}%</td>
+                                <td className="num">{item.position.toFixed(1)}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : <p className="inline-loading">No query rows match this filter.</p>}
+                </section>
+              </div>
+            )}
+
+            {/* Pages, GSC+GA4 Attribution & URL Inspection */}
+            {activeSection === "pages" && report && (
+              <div className="app-section-stack">
+                <section className="app-panel">
+                  <div className="seo-opportunities-heading">
+                    <div>
+                      <b>GSC + GA4 landing page attribution</b>
+                      <span>Join organic search clicks with GA4 sessions, engagement, and conversion signals by normalized path.</span>
+                    </div>
+                    <div className="trend-metric-switch" role="group" aria-label="Filter pages by attribution signal">
+                      <button type="button" aria-pressed={attributionFilter === "all"} onClick={() => setAttributionFilter("all")}>All</button>
+                      <button type="button" aria-pressed={attributionFilter === "high_traffic_low_conv"} onClick={() => setAttributionFilter("high_traffic_low_conv")}>Review conversion</button>
+                      <button type="button" aria-pressed={attributionFilter === "high_converting"} onClick={() => setAttributionFilter("high_converting")}>Top converters</button>
+                    </div>
+                  </div>
+                  <div className="attr-summary-grid">
+                    <div>
+                      <small>Matched pages</small>
+                      <b>{pageAttribution.summary.matchedPages}</b>
+                      <span>{pageAttribution.summary.gscOnlyPages} GSC only</span>
+                    </div>
+                    <div>
+                      <small>Total conversions</small>
+                      <b>{pageAttribution.summary.totalConversions.toLocaleString()}</b>
+                      <span>{pageAttribution.summary.totalSessions.toLocaleString()} organic sessions</span>
+                    </div>
+                    <div>
+                      <small>Avg conv. rate</small>
+                      <b>{(pageAttribution.summary.averageConversionRate * 100).toFixed(2)}%</b>
+                      <span>Across matched pages</span>
+                    </div>
+                    <div>
+                      <small>Review conversion</small>
+                      <b>{pageAttribution.summary.highTrafficLowConvCount}</b>
+                      <span>High traffic, low conv.</span>
+                    </div>
+                    <div>
+                      <small>Top converters</small>
+                      <b>{pageAttribution.summary.highConvertingCount}</b>
+                      <span>Above-average rate</span>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="app-panel">
+                  <div className="integration-breakdown-heading">
+                    <div>
+                      <b>Top pages</b>
+                      <small>Showing {Math.min(25, sortedPages.length)} of {sortedPages.length} filtered rows</small>
+                    </div>
+                    {activePlan.features.csvExport ? (
+                      <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-pages.csv", sortedPages)} disabled={!sortedPages.length}>
+                        <DownloadIcon />
+                        <span>Export all CSV</span>
+                      </button>
+                    ) : <span className="plan-locked-label">Developer feature</span>}
+                  </div>
+                  <div className="report-table-controls" style={{ marginTop: 12 }}>
+                    <input type="search" aria-label="Filter pages" placeholder="Filter page URLs…" value={pageFilter} onChange={(event) => setPageFilter(event.target.value)} />
+                    <div className="select-wrap">
+                      <select aria-label="Sort pages" value={pageSort} onChange={(event) => setPageSort(event.target.value as typeof pageSort)}>
+                        <option value="clicks">Sort: clicks</option>
+                        <option value="impressions">Sort: impressions</option>
+                        <option value="ctr">Sort: CTR</option>
+                        <option value="position">Sort: position</option>
+                      </select>
+                      <ChevronDownIcon className="select-chevron" />
+                    </div>
+                  </div>
+                  {!activePlan.features.urlInspection && (
+                    <div className="plan-locked-feature">
+                      <b>Developer feature · Google URL Inspection</b>
+                      <span>Inspect Google's indexed version for individual pages. Developer includes 25 inspections/month; Pro includes 500.</span>
+                    </div>
+                  )}
+                  {activePlan.features.bulkUrlInspection && (
+                    <div className="bulk-inspection-controls" style={{ marginTop: 12 }}>
+                      <button className="report-export-button" type="button" onClick={inspectSelectedUrls} disabled={!selectedInspectionUrls.length || Boolean(inspectingUrl)}>
+                        <FileSearchIcon />
+                        <span>Inspect selected ({selectedInspectionUrls.length}/20)</span>
+                      </button>
+                      <small>Pro bulk mode · up to 20 URLs per batch.</small>
+                    </div>
+                  )}
+                  {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
+                  {sortedPages.length ? (
+                    <div className="integration-table-wrap" style={{ marginTop: 12 }}>
+                      <table>
+                        <thead>
+                          <tr>
+                            {activePlan.features.bulkUrlInspection && <th>Select</th>}
+                            <th>Page</th>
+                            <th className="num">Clicks</th>
+                            <th className="num">Impressions</th>
+                            <th className="num">CTR</th>
+                            <th className="num">Position</th>
+                            <th className="num">Sessions</th>
+                            <th className="num">Conv.</th>
+                            <th>Signal</th>
+                            {activePlan.features.urlInspection && <th>Google index</th>}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sortedPages.slice(0, 25).map((item) => {
+                            const attr = attributionByUrl.get(item.name);
+                            return (
+                              <tr key={item.name}>
+                                {activePlan.features.bulkUrlInspection && (
+                                  <td>
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`Select ${item.name} for bulk URL inspection`}
+                                      checked={selectedInspectionUrls.includes(item.name)}
+                                      disabled={!selectedInspectionUrls.includes(item.name) && selectedInspectionUrls.length >= 20}
+                                      onChange={(event) => setSelectedInspectionUrls((current) => event.target.checked ? [...current, item.name] : current.filter((value) => value !== item.name))}
+                                    />
+                                  </td>
+                                )}
+                                <td title={item.name}>{item.name}</td>
+                                <td className="num micro-bar-cell" style={{ ["--bar-pct" as string]: `${Math.round((item.clicks / maxPageClicks) * 100)}%` }}>{item.clicks.toLocaleString()}</td>
+                                <td className="num micro-bar-cell is-soft" style={{ ["--bar-pct" as string]: `${Math.round((item.impressions / maxPageImpr) * 100)}%` }}>{item.impressions.toLocaleString()}</td>
+                                <td className="num">{(item.ctr * 100).toFixed(1)}%</td>
+                                <td className="num">{item.position.toFixed(1)}</td>
+                                <td className="num">{attr && attr.sessions !== null ? attr.sessions.toLocaleString() : "—"}</td>
+                                <td className="num">{attr && attr.conversions !== null ? attr.conversions.toLocaleString() : "—"}</td>
+                                <td>
+                                  <span className={`attr-signal ${attr?.signal || "gsc_only"}`}>
+                                    {attributionSignalLabels[attr?.signal || "gsc_only"] || "GSC only"}
+                                  </span>
+                                </td>
+                                {activePlan.features.urlInspection && (
+                                  <td>
+                                    <button className="url-inspect-button" type="button" onClick={() => urlInspections[item.name] ? setDrawer({ kind: "inspection", url: item.name, result: urlInspections[item.name] }) : inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>
+                                      <FileSearchIcon />
+                                      <span>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "View status" : "Inspect URL"}</span>
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : <p className="inline-loading">No page rows match this filter.</p>}
+                </section>
+              </div>
+            )}
+
+            {/* Opportunities (with conservative impact estimator + opens slide-over drawer) */}
+            {activeSection === "opportunities" && report && (
+              <section className="app-panel">
+                <div className="seo-opportunities-heading">
+                  <div>
+                    <b>SEO opportunities</b>
+                    <span>Select any opportunity to inspect full metrics, conservative click-lift estimate, and suggested next steps.</span>
+                  </div>
+                  <span>{report.opportunities.length} found</span>
+                </div>
+                <OpportunityScatterChart queries={report.searchConsole.queries} />
+                {report.opportunities.length ? report.opportunities.map((item) => {
+                  const impact = estimateOpportunityImpact(item, report.searchConsole.ctr);
+                  return (
+                    <button
+                      type="button"
+                      className="seo-opportunity drawer-trigger-card"
+                      key={item.id}
+                      onClick={() => setDrawer({ kind: "opportunity", item })}
+                    >
+                      <div className="seo-opportunity-top">
+                        <span className={`seo-priority ${item.priority}`}>{item.priority} priority</span>
+                        <span className="seo-opportunity-kind">· {item.type.replaceAll("_", " ")}</span>
+                        {impact.estimatedExtraClicks > 0 && (
+                          <span className="impact-estimate-label">
+                            Est. +{impact.estimatedExtraClicks.toLocaleString()} clicks
+                          </span>
+                        )}
+                        <ChevronRightIcon className="drawer-trigger-arrow" />
+                      </div>
+                      <b className="seo-opportunity-target">{item.target}</b>
+                      <div className="seo-opportunity-evidence">
+                        <span>{item.evidence.impressions.toLocaleString()} impressions</span>
+                        <span>·</span>
+                        <span>{item.evidence.clicks.toLocaleString()} clicks</span>
+                        <span>·</span>
+                        <span>{(item.evidence.ctr * 100).toFixed(1)}% CTR</span>
+                        <span>·</span>
+                        <span>Pos {item.evidence.position.toFixed(1)}</span>
+                      </div>
+                    </button>
+                  );
+                }) : <p className="inline-loading">No qualifying opportunities were found for this date range.</p>}
+              </section>
+            )}
+
+            {/* Change Log & Before/After Tracker */}
+            {activeSection === "annotations" && (
+              <ChangeLogPanel
+                annotations={annotations}
+                dailySeries={report?.searchConsole.daily || []}
+                saving={savingAnnotation}
+                error={annotationError}
+                prefill={annotationPrefill}
+                onClearPrefill={() => setAnnotationPrefill(null)}
+                onCreate={createAnnotation}
+                onUpdateStatus={updateAnnotationStatus}
+                onDelete={deleteAnnotation}
+              />
+            )}
+
+            {/* Shareable Client Reports & Printable PDF */}
+            {activeSection === "reports" && (
+              <ReportsSharePanel
+                shares={shares}
+                hasReport={Boolean(report)}
+                selectedSite={selectedSite}
+                dateRangeLabel={report ? `${report.range.startDate} – ${report.range.endDate}` : ""}
+                creating={creatingShare}
+                error={shareError}
+                latestUrl={latestShareUrl}
+                onCreateShare={createShareLink}
+                onRevokeShare={revokeShareLink}
+              />
+            )}
+
+            {/* Alerts & Snapshot History */}
+            {activeSection === "alerts" && (
+              <AlertsHistoryPanel
+                hasReport={Boolean(report)}
+                anomalies={anomalyResult.anomalies}
+                evaluatedDays={anomalyResult.summary.evaluatedDays}
+                alertRules={alertRules}
+                savingRules={savingRules}
+                rulesStatus={rulesStatus}
+                snapshots={snapshots}
+                savingSnapshot={savingSnapshot}
+                snapshotError={snapshotError}
+                healthScore={healthScore.score}
+                selectedSite={selectedSite}
+                onSaveRules={saveAlertRules}
+                onSaveSnapshot={saveReportSnapshot}
+                onDeleteSnapshot={deleteReportSnapshot}
+                onInvestigateAnomaly={(anomaly) => {
+                  setAnnotationPrefill({
+                    title: `Investigate ${anomaly.metricLabel} ${anomaly.direction} (${anomaly.date})`,
+                    target: selectedSite || anomaly.metricLabel,
+                    category: anomaly.direction === "drop" ? "technical_fix" : "other",
+                    notes: `${anomaly.summary} ${anomaly.nextStep}`,
+                  });
+                  setActiveSection("annotations");
+                }}
+              />
+            )}
+
+            {/* Prioritized SEO Action Plan & Tracked Watchlist */}
+            {activeSection === "watchlist" && (
+              <WatchlistActionPanel
+                hasReport={Boolean(report)}
+                actionPlan={actionPlan}
+                watchlist={watchlist}
+                queries={report?.searchConsole.queries || []}
+                pages={report?.searchConsole.pages || []}
+                savingTarget={savingTarget}
+                watchlistError={watchlistError}
+                onAddTarget={addWatchlistTarget}
+                onDeleteTarget={deleteWatchlistTarget}
+                onSendToChangeLog={(item) => {
+                  setAnnotationPrefill({
+                    title: item.title,
+                    target: item.target,
+                    category: item.category,
+                    notes: item.nextStep || item.reason,
+                  });
+                  setActiveSection("annotations");
+                }}
+              />
+            )}
+
+            {/* Content Groups & Keyword Topic Clusters */}
+            {activeSection === "clusters" && (
+              <ClustersGroupsPanel
+                hasReport={Boolean(report)}
+                contentGroups={contentGroups}
+                keywordClusters={keywordClusters}
+              />
+            )}
+
+            {/* Agency Hub: Portfolio, White-Label Branding, Webhooks & Team RBAC */}
+            {activeSection === "agency" && (
+              <AgencyHubPanel
+                sites={portfolioSites}
+                selectedSite={selectedSite}
+                snapshots={snapshots}
+                branding={branding}
+                savingBranding={savingBranding}
+                brandingStatus={brandingStatus}
+                channels={channels}
+                channelStatus={channelStatus}
+                teamRole={teamRole}
+                members={members}
+                invites={invites}
+                teamStatus={teamStatus}
+                onSelectSite={(siteId) => {
+                  setSelectedSite(siteId);
+                  setReport(null);
+                  setActiveSection("overview");
+                }}
+                onSaveBranding={saveBranding}
+                onCreateChannel={createChannel}
+                onTestChannel={testChannel}
+                onDeleteChannel={deleteChannel}
+                onInviteMember={inviteMember}
+                onUpdateMemberRole={updateMemberRole}
+                onRevokeInvite={revokeInvite}
+              />
+            )}
+
+            {/* Cannibalization */}
+            {activeSection === "cannibalization" && report && (
+              <section className="app-panel">
+                {activePlan.features.keywordCannibalization ? (
+                  <>
+                    <div className="seo-opportunities-heading">
+                      <div>
+                        <b>Keyword cannibalization</b>
+                        <span>Potential query overlap detected from Search Console query-to-page data.</span>
+                      </div>
+                      <span>{report.cannibalization.length} flagged</span>
+                    </div>
+                    {report.cannibalization.length ? report.cannibalization.map((finding) => (
+                      <article className="cannibalization-card" key={finding.id}>
+                        <div className="seo-opportunity-top">
+                          <span className={`seo-priority ${finding.signal === "stronger" ? "high" : "medium"}`}>{finding.signal === "stronger" ? "Review first" : "Monitor"}</span>
+                          <span className="seo-opportunity-kind">· {finding.pageCount} landing pages</span>
+                        </div>
+                        <b className="seo-opportunity-target">{finding.query}</b>
+                        <p>{finding.reason}</p>
+                        <div className="cannibalization-pages">
+                          {finding.pages.map((page) => (
+                            <div key={page.url}>
+                              <span>{page.url}</span>
+                              <small>{page.impressions.toLocaleString()} impressions · position {page.position.toFixed(1)}</small>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="seo-opportunity-action"><b>Recommended review</b><span>{finding.recommendation}</span></div>
+                      </article>
+                    )) : <p className="inline-loading">No potential query overlap met the minimum thresholds.</p>}
+                  </>
+                ) : (
+                  <div className="plan-locked-feature"><b>Developer feature · Keyword cannibalization</b><span>Upgrade to Developer for query-to-page overlap analysis across your Search Console data.</span></div>
+                )}
+              </section>
+            )}
+
+            {/* Content & Query Decay */}
+            {activeSection === "decay" && report && (
+              <div className="app-section-stack">
+                <section className="app-panel">
+                  {activePlan.features.contentDecay ? (
+                    <>
+                      <div className="seo-opportunities-heading">
+                        <div>
+                          <b>Content decay monitor</b>
+                          <span>Compared with {report.contentDecay.previousRange.startDate} – {report.contentDecay.previousRange.endDate}</span>
+                        </div>
+                        <span>{report.contentDecay.findings.length} flagged</span>
+                      </div>
+                      {report.contentDecay.findings.length ? report.contentDecay.findings.map((finding) => (
+                        <article className="content-decay-card" key={finding.id}>
+                          <b className="seo-opportunity-target">{finding.url}</b>
+                          <div className="content-decay-comparison">
+                            <div><small>Previous clicks</small><b>{finding.previous.clicks.toLocaleString()}</b><small>{finding.previous.impressions.toLocaleString()} impr.</small></div>
+                            <div><small>Current clicks</small><b>{finding.current.clicks.toLocaleString()}</b><small>{finding.current.impressions.toLocaleString()} impr.</small></div>
+                            <div><small>Impressions change</small><b className="content-decay-negative">{(finding.changes.impressionsPercent * 100).toFixed(0)}%</b><small>Pos {finding.previous.position.toFixed(1)} → {finding.current.position.toFixed(1)}</small></div>
+                          </div>
+                          <p>{finding.reason}</p>
+                        </article>
+                      )) : <p className="inline-loading">No significant page declines met the comparison thresholds.</p>}
+                    </>
+                  ) : (
+                    <div className="plan-locked-feature"><b>Developer feature · Content decay</b><span>Compare landing-page performance against the previous equal-length reporting period.</span></div>
+                  )}
+                </section>
+
+                <section className="app-panel">
+                  {activePlan.features.queryDecay ? (
+                    <>
+                      <div className="seo-opportunities-heading">
+                        <div>
+                          <b>Search query decline monitor</b>
+                          <span>Compared with {report.queryDecay.previousRange.startDate} – {report.queryDecay.previousRange.endDate}</span>
+                        </div>
+                        <span>{report.queryDecay.findings.length} flagged</span>
+                      </div>
+                      {report.queryDecay.findings.length ? report.queryDecay.findings.map((finding) => (
+                        <article className="content-decay-card" key={finding.id}>
+                          <b className="seo-opportunity-target">{finding.query}</b>
+                          <div className="content-decay-comparison">
+                            <div><small>Previous clicks</small><b>{finding.previous.clicks.toLocaleString()}</b><small>{finding.previous.impressions.toLocaleString()} impr.</small></div>
+                            <div><small>Current clicks</small><b>{finding.current.clicks.toLocaleString()}</b><small>{finding.current.impressions.toLocaleString()} impr.</small></div>
+                            <div><small>Impressions change</small><b className="content-decay-negative">{(finding.changes.impressionsPercent * 100).toFixed(0)}%</b><small>Pos {finding.previous.position.toFixed(1)} → {finding.current.position.toFixed(1)}</small></div>
+                          </div>
+                          <p>{finding.reason}</p>
+                        </article>
+                      )) : <p className="inline-loading">No significant query declines met the comparison thresholds.</p>}
+                    </>
+                  ) : (
+                    <div className="plan-locked-feature"><b>Developer feature · Search query decline</b><span>Find queries losing impressions, clicks or ranking visibility against the previous period.</span></div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {/* Technical SEO Audit */}
+            {activeSection === "audit" && report && (
+              <section className="app-panel">
+                <div className="technical-audit-controls">
+                  {activePlan.features.technicalSeoAudit ? (
+                    <button className="button button-dark" type="button" onClick={runTechnicalAudit} disabled={runningTechnicalAudit || Boolean(inspectingUrl) || !sortedPages.length}>
+                      <ShieldCheckIcon />
+                      <span>{runningTechnicalAudit ? "Auditing…" : `Run Technical SEO Audit · sample ${Math.min(activePlan.key === "pro" ? 20 : 10, sortedPages.length)} URLs`}</span>
+                    </button>
+                  ) : <span className="plan-locked-label">Developer feature · Sitemap and indexability audit</span>}
+                  <small>Checks Search Console sitemap health and a bounded sample of indexed URLs. Developer: 10 URLs · Pro: 20 URLs.</small>
+                </div>
+                {technicalAuditError && <p className="integration-error" role="alert">{technicalAuditError}</p>}
+                {technicalAudit && (
+                  <section className="technical-audit-results" aria-label="Technical SEO audit results">
+                    <div className="technical-audit-heading">
+                      <b>Technical SEO Audit</b>
+                      <span>{new Date(technicalAudit.generatedAt).toLocaleString()}</span>
+                    </div>
+                    <div className="technical-audit-summary">
+                      <div><small>Sitemaps</small><b>{technicalAudit.sitemapSummary.count}</b></div>
+                      <div><small>Submitted URLs</small><b>{technicalAudit.sitemapSummary.submitted.toLocaleString()}</b></div>
+                      <div><small>Indexed URLs</small><b>{technicalAudit.sitemapSummary.indexed.toLocaleString()}</b></div>
+                      <div><small>Sitemap errors</small><b>{technicalAudit.sitemapSummary.errors}</b></div>
+                      <div><small>Sample inspected</small><b>{technicalAudit.inspectedUrlCount}</b></div>
+                      <div><small>Findings</small><b>{technicalAudit.findings.length}</b></div>
+                    </div>
+                    {technicalAudit.findings.length ? (
+                      <div className="technical-audit-findings">
+                        {technicalAudit.findings.map((finding, index) => (
+                          <article key={`${finding.id}-${index}`}>
+                            <div>
+                              <b>{finding.title}</b>
+                              <span className={`audit-severity ${finding.severity}`}>{finding.severity}</span>
+                            </div>
+                            {finding.target && <small>{finding.target}</small>}
+                            <p>{finding.evidence}</p>
+                            <small>Recommended review: {finding.recommendation}</small>
+                          </article>
+                        ))}
+                      </div>
+                    ) : <p className="inline-loading">No issues were detected in the submitted sitemaps or sampled URLs.</p>}
+                    <small className="technical-audit-scope">{technicalAudit.scopeNote}</small>
+                  </section>
+                )}
+              </section>
+            )}
+
+            {/* Plan & Account */}
+            {activeSection === "account" && (
+              <div className="app-section-stack">
+                <section className="plan-overview" style={{ margin: 0 }} aria-labelledby="plan-overview-title">
+                  <div className="plan-overview-heading">
+                    <div>
+                      <span className="plan-eyebrow">Account plan</span>
+                      <h2 id="plan-overview-title">{activePlan.name}</h2>
+                      <p>Your feature access is enforced by the OrgaRank API.</p>
+                    </div>
+                    <span className="plan-current-badge">Current plan</span>
+                  </div>
+                  <div className="plan-usage-grid">
+                    <div>
+                      <small>Report refreshes this month</small>
+                      <b>{planUsage?.usage.reports.used ?? 0} / {activePlan.limits.reportsPerMonth}</b>
+                      <span>{planUsage?.usage.reports.remaining ?? activePlan.limits.reportsPerMonth} remaining</span>
+                    </div>
+                    <div>
+                      <small>URL inspections this month</small>
+                      <b>{planUsage?.usage.urlInspections.used ?? 0} / {activePlan.limits.urlInspectionsPerMonth}</b>
+                      <span>{activePlan.limits.urlInspectionsPerMonth === 0 ? "Developer plan required" : `${planUsage?.usage.urlInspections.remaining ?? activePlan.limits.urlInspectionsPerMonth} remaining`}</span>
+                    </div>
+                    <div>
+                      <small>Technical audits this month</small>
+                      <b>{planUsage?.usage.sitemapAudits.used ?? 0} / {activePlan.limits.sitemapAuditsPerMonth}</b>
+                      <span>{activePlan.limits.sitemapAuditsPerMonth === 0 ? "Developer plan required" : `${planUsage?.usage.sitemapAudits.remaining ?? activePlan.limits.sitemapAuditsPerMonth} remaining`}</span>
+                    </div>
+                  </div>
+                  <div className="plan-comparison-grid">
+                    {PLAN_CARDS.map((tier) => (
+                      <article className={`plan-tier-card ${activePlan.key === tier.key ? "is-current" : ""}`} key={tier.key}>
+                        <div>
+                          <b>{tier.name}</b>
+                          {activePlan.key === tier.key && <span>Active</span>}
+                        </div>
+                        <strong>{tier.range}</strong>
+                        <small>{tier.rows}</small>
+                        <small>{tier.reports}</small>
+                        <p>{tier.features}</p>
+                        {tier.key !== "free" && activePlan.key !== tier.key && (
+                          <div className="plan-upgrade-actions">
+                            <button
+                              type="button"
+                              className="auth-secondary"
+                              onClick={() => startCheckout(tier.key)}
+                            >
+                              <span>{billingStatus?.configured ? `Upgrade to ${tier.name}` : `Checkout (${tier.name})`}</span>
+                            </button>
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                  {billingNotice && (
+                    <p className="integration-error auth-inline-alert" role="status" style={{ marginTop: 12 }}>
+                      <InfoIcon />
+                      <span>{billingNotice}</span>
+                    </p>
+                  )}
+                  <small className="plan-provisioning-note">
+                    {billingStatus?.configured
+                      ? "Subscriptions are processed securely via Stripe Checkout and activated automatically upon verified webhook confirmation."
+                      : "Stripe billing keys are not configured on this environment yet. Add STRIPE_SECRET_KEY, price IDs, and STRIPE_WEBHOOK_SECRET in your server environment to enable live upgrades."}
+                  </small>
+                </section>
+
+                <section className="account-danger-zone" style={{ margin: 0 }} aria-labelledby="delete-account-title">
+                  <div className="danger-heading">
+                    <AlertTriangleIcon />
+                    <h2 id="delete-account-title">Delete account</h2>
+                  </div>
+                  <p>Permanently delete your OrgaRank account, personal workspace, sessions and locally stored Google connection data. Google token revocation is attempted before local deletion.</p>
+                  <p className="account-retention-note">Deleting and recreating an account does not reset a one-time free allowance. A one-way hash of your Google account identifier is retained for up to 24 months after deletion. See the <a href="/privacy.html">Privacy Policy</a>.</p>
+                  {!showDeleteAccount ? (
+                    <button className="account-delete-trigger" type="button" onClick={() => setShowDeleteAccount(true)}>
+                      <TrashIcon />
+                      <span>Delete my account</span>
+                    </button>
+                  ) : (
+                    <div className="account-delete-confirm">
+                      <label htmlFor="delete-account-confirmation">Type DELETE to confirm</label>
+                      <input id="delete-account-confirmation" className="account-delete-input" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} autoComplete="off" />
+                      {deleteError && <p className="integration-error" role="alert">{deleteError}</p>}
+                      <div className="account-delete-actions">
+                        <button className="auth-secondary" type="button" onClick={() => { setShowDeleteAccount(false); setDeleteConfirmation(""); setDeleteError(""); }} disabled={deletingAccount}>Cancel</button>
+                        <button className="account-delete-trigger" type="button" onClick={deleteAccount} disabled={deletingAccount || deleteConfirmation !== "DELETE"}>
+                          <TrashIcon />
+                          <span>{deletingAccount ? "Deleting…" : "Permanently delete account"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+            </div>
+          </main>
+        </div>
+
+        <CommandPalette
+          open={paletteOpen}
+          items={paletteItems}
+          onClose={() => setPaletteOpen(false)}
+        />
+
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
+        {/* Slide-over Detail Drawer */}
+        {drawer && (
+          <div className="drawer-backdrop" onClick={() => setDrawer(null)}>
+            <aside className="slide-drawer" role="dialog" aria-modal="true" aria-label="Evidence details" onClick={(event) => event.stopPropagation()}>
+              <div className="slide-drawer-head">
+                <div>
+                  <span className="plan-eyebrow">{drawer.kind === "opportunity" ? "Opportunity detail" : "URL Inspection"}</span>
+                  <h3>{drawer.kind === "opportunity" ? drawer.item.type.replaceAll("_", " ") : "Indexed status"}</h3>
+                </div>
+                <button type="button" className="drawer-close-btn" aria-label="Close drawer" onClick={() => setDrawer(null)}>
+                  <CloseIcon />
+                </button>
+              </div>
+
+              {drawer.kind === "opportunity" ? (() => {
+                const impact = estimateOpportunityImpact(drawer.item, report?.searchConsole.ctr || 0);
+                return (
+                  <div className="slide-drawer-body">
+                    <div className="seo-opportunity-top">
+                      <span className={`seo-priority ${drawer.item.priority}`}>{drawer.item.priority} priority</span>
+                    </div>
+                    <b className="drawer-target">{drawer.item.target}</b>
+                    <p className="drawer-copy">{drawer.item.reason}</p>
+                    <div className="drawer-metrics-grid">
+                      <div><small>Impressions</small><b>{drawer.item.evidence.impressions.toLocaleString()}</b></div>
+                      <div><small>Clicks</small><b>{drawer.item.evidence.clicks.toLocaleString()}</b></div>
+                      <div><small>CTR</small><b>{(drawer.item.evidence.ctr * 100).toFixed(1)}%</b></div>
+                      <div><small>Position</small><b>{drawer.item.evidence.position.toFixed(1)}</b></div>
+                    </div>
+                    {impact.estimatedExtraClicks > 0 && (
+                      <div className="impact-estimate-box">
+                        <small>Conservative estimated lift</small>
+                        <b>+~{impact.estimatedExtraClicks.toLocaleString()} clicks / window</b>
+                        <span>{impact.basis} Target CTR: {(impact.targetCtr * 100).toFixed(1)}%.</span>
+                      </div>
+                    )}
+                    <div className="seo-opportunity-action">
+                      <b>Suggested next step</b>
+                      <span>{drawer.item.nextStep}</span>
+                    </div>
+                    <div className="drawer-action-row">
+                      <button
+                        type="button"
+                        className="button button-dark"
+                        onClick={() => {
+                          setAnnotationPrefill({
+                            title: drawer.item.type === "ctr_review"
+                              ? `Improve title & snippet CTR`
+                              : drawer.item.type === "striking_distance"
+                                ? `Optimize near-page-one query`
+                                : `Refresh landing page visibility`,
+                            target: drawer.item.target,
+                            category: drawer.item.type === "ctr_review" ? "title_meta" : "content_update",
+                            notes: drawer.item.nextStep,
+                          });
+                          setDrawer(null);
+                          setActiveSection("annotations");
+                        }}
+                      >
+                        <CalendarIcon />
+                        <span>Track as change</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="auth-secondary"
+                        disabled={savingTarget}
+                        onClick={async () => {
+                          const watchKind: WatchlistKind = drawer.item.type === "page_visibility" ? "page" : "query";
+                          await addWatchlistTarget({
+                            kind: watchKind,
+                            target: drawer.item.target,
+                            targetPosition: watchKind === "query" ? 5 : null,
+                            note: drawer.item.nextStep,
+                          });
+                          setDrawer(null);
+                          setActiveSection("watchlist");
+                        }}
+                      >
+                        <TargetIcon />
+                        <span>Watch target</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })() : (
+                <div className="slide-drawer-body">
+                  <b className="drawer-target">{drawer.url}</b>
+                  <span className={`url-verdict ${drawer.result.indexStatus.verdict.toLowerCase()}`}>
+                    {drawer.result.indexStatus.verdict}
+                  </span>
+                  <p className="drawer-copy">{drawer.result.indexStatus.coverageState || "Google has not provided a coverage state for this URL."}</p>
+                  <div className="drawer-metrics-grid">
+                    <div><small>Robots</small><b>{drawer.result.indexStatus.robotsTxtState || "—"}</b></div>
+                    <div><small>Indexing</small><b>{drawer.result.indexStatus.indexingState || "—"}</b></div>
+                    <div><small>Fetch</small><b>{drawer.result.indexStatus.pageFetchState || "—"}</b></div>
+                    <div><small>Rich results</small><b>{drawer.result.richResultsVerdict || "—"}</b></div>
+                  </div>
+                  {drawer.result.indexStatus.googleCanonical && drawer.result.indexStatus.userCanonical && drawer.result.indexStatus.googleCanonical !== drawer.result.indexStatus.userCanonical && (
+                    <p className="url-canonical-warning">Canonical mismatch: Google selected {drawer.result.indexStatus.googleCanonical}, while the page declares {drawer.result.indexStatus.userCanonical}.</p>
+                  )}
+                  {drawer.result.inspectionResultLink && (
+                    <a className="button button-primary" href={drawer.result.inspectionResultLink} target="_blank" rel="noreferrer">
+                      <span>Open in Search Console</span>
+                      <ExternalLinkIcon />
+                    </a>
+                  )}
+                </div>
               )}
-            </section>
-          </>
+            </aside>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* Unauthenticated / Loading Sign-In Card */
+  return (
+    <main className="auth-page">
+      <div className="auth-top">
+        <Brand href="/" />
+        <a className="auth-back" href="/">
+          <ArrowLeftIcon />
+          <span>Back to website</span>
+        </a>
+      </div>
+
+      <section className="auth-card" aria-labelledby="auth-title">
+        <div className="auth-card-mark"><Brand compact href="/" /></div>
+        {loading ? (
+          <div className="auth-loading" role="status">
+            <RefreshIcon className="spin-icon" />
+            <span>Checking your session…</span>
+          </div>
         ) : (
           <>
-            <div className="auth-eyebrow"><span /> YOUR SEARCH WORKSPACE</div>
+            <div className="auth-eyebrow">
+              <span className="eyebrow-rule" aria-hidden="true" />
+              <span>Your search workspace</span>
+            </div>
             <h1 id="auth-title">A clearer view of organic search starts here.</h1>
             <p className="auth-description">Sign in with Google. Your first sign-in creates a private workspace for your account.</p>
-            {error && <div className="auth-message" role="alert">{errorMessages[error] || "Sign-in could not be completed."}</div>}
-            {auth?.setupRequired ? (
-              <div className="auth-message auth-message-muted">Account setup is not active yet. The database and Google OAuth credentials must be configured before sign-in can begin.</div>
-            ) : (
-              <a className="auth-primary" href="/api/auth/google/start"><span className="google-mark">G</span> Continue with Google <ArrowIcon /></a>
+            {error && (
+              <div className="auth-message auth-inline-alert" role="alert">
+                <AlertTriangleIcon />
+                <span>{errorMessages[error] || "Sign-in could not be completed."}</span>
+              </div>
             )}
-            <p className="auth-legal">By continuing, you agree to our <a href="/terms.html">Terms of Service</a> and acknowledge our <a href="/privacy.html">Privacy Policy</a>.</p>
+            {auth?.setupRequired ? (
+              <div className="auth-message auth-message-muted auth-inline-alert">
+                <InfoIcon />
+                <span>Account setup is not active yet. The database and Google OAuth credentials must be configured before sign-in can begin.</span>
+              </div>
+            ) : (
+              <a className="auth-primary" href="/api/auth/google/start">
+                <span className="google-mark-circle"><GoogleBadgeIcon /></span>
+                <span>Continue with Google</span>
+                <ArrowIcon />
+              </a>
+            )}
+            <p className="auth-legal">
+              By continuing, you agree to our <a href="/terms.html">Terms of Service</a> and acknowledge our <a href="/privacy.html">Privacy Policy</a>.
+            </p>
           </>
         )}
       </section>
-      <footer className="auth-footer">ORGANIC SEARCH INTELLIGENCE <span>·</span> ORGARANK</footer>
+      <footer className="auth-footer">Organic search intelligence · OrgaRank</footer>
     </main>
   );
 }
