@@ -242,8 +242,13 @@ export default function AuthPage() {
       const value = await response.json() as GoogleReport & { error?: string };
       if (!response.ok) throw new Error(value.error || "google_report_failed");
       setReport(value);
-    } catch {
-      setGoogleStatus((current) => current ? { ...current, error: "Could not load live analytics. Confirm both APIs are enabled and the selected properties are accessible." } : null);
+      fetch("/api/google/usage", { credentials: "same-origin", cache: "no-store" }).then((result) => result.ok ? result.json() as Promise<PlanUsage> : null).then((usage) => { if (usage) setPlanUsage(usage); }).catch(() => {});
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "google_report_failed";
+      const message = code === "plan_report_range_exceeded" ? `This reporting range is not included in ${activePlan.name}. Choose a shorter period or a higher plan.`
+        : code === "monthly_quota_exceeded" ? "Your monthly report refresh allowance has been used. It resets at the start of next month."
+          : "Could not load live analytics. Confirm both APIs are enabled and the selected properties are accessible.";
+      setGoogleStatus((current) => current ? { ...current, error: message } : null);
     } finally {
       setLoadingReport(false);
     }
@@ -281,8 +286,12 @@ export default function AuthPage() {
       const value = await response.json() as UrlInspectionResult & { error?: string };
       if (!response.ok) throw new Error(value.error || "google_url_inspection_failed");
       setUrlInspections((current) => ({ ...current, [url]: value }));
+      fetch("/api/google/usage", { credentials: "same-origin", cache: "no-store" }).then((result) => result.ok ? result.json() as Promise<PlanUsage> : null).then((usage) => { if (usage) setPlanUsage(usage); }).catch(() => {});
     } catch (error) {
-      setInspectionError(error instanceof Error ? error.message : "Google URL inspection failed.");
+      const code = error instanceof Error ? error.message : "google_url_inspection_failed";
+      setInspectionError(code === "monthly_quota_exceeded" ? "Your monthly URL Inspection allowance has been used."
+        : code === "feature_not_in_plan" ? "URL Inspection is available on Developer and Pro."
+          : "Google URL inspection failed. Check the selected property and try again.");
     } finally {
       setInspectingUrl("");
     }
