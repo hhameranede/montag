@@ -104,7 +104,7 @@ export function buildTechnicalSeoAudit({ siteUrl, sitemaps = [], inspections = [
         recommendation: "Review robots.txt rules for this path. Only remove a block if the page is intended to be crawled.",
       });
     }
-    if (item.indexingState.includes("BLOCKED_BY_META_TAG") || item.indexingState.includes("BLOCKED_BY_HTTP_HEADER")) {
+    if (item.indexingState?.includes("BLOCKED_BY_META_TAG") || item.indexingState?.includes("BLOCKED_BY_HTTP_HEADER")) {
       findings.push({
         id: "indexing_directive_block",
         severity: "high",
