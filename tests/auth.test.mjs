@@ -319,6 +319,13 @@ test("Google analytics report requests daily, query, page and query-page Search 
     assert.equal(report.queryDecay.findings.length, 1);
     assert.equal(report.queryDecay.findings[0].query, "organic search tools");
     assert.equal(report.queryDecay.findings[0].previous.impressions, 300);
+    await assert.rejects(() => getGoogleAnalyticsReport(env, "user-123", {
+      siteUrl: "https://example.com/",
+      ga4PropertyId: "123456",
+      startDate: "2026-11-25",
+      endDate: "2026-12-23",
+      plan: "free",
+    }), /plan_report_range_exceeded/);
   } finally {
     globalThis.fetch = originalFetch;
   }
