@@ -203,3 +203,38 @@ test("an active account cannot claim the same one-time free allowance twice", as
   const result = await ensureFreeGrantClaim({ DB: db }, "google-subject-claimed");
   assert.equal(result.freeGrantEligible, false);
 });
+
+
+test("account deletion clears both the session and pending OAuth state cookies", async () => {
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => {
+              if (sql.includes("FROM sessions s JOIN users")) return { id: "user-1", google_sub: "google-sub-1" };
+              return null;
+            },
+          };
+        },
+      };
+    },
+    batch: async () => ({ success: true }),
+  };
+  const response = await handleAccountDeletionRequest(
+    new Request("https://orgarank.tech/api/auth/delete-account", {
+      method: "POST",
+      headers: {
+        Origin: "https://orgarank.tech",
+        Cookie: "__Host-orgarank_session=opaque-token; __Host-orgarank_oauth_state=pending-state",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ confirmation: "DELETE" }),
+    }),
+    { DB: db },
+  );
+  assert.equal(response.status, 200);
+  const cookies = response.headers.get("set-cookie") || "";
+  assert.match(cookies, /__Host-orgarank_session=; Path=\/; Max-Age=0/);
+  assert.match(cookies, /__Host-orgarank_oauth_state=; Path=\/; Max-Age=0/);
+});
