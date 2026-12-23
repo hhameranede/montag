@@ -289,7 +289,8 @@ export async function inspectGoogleUrl(env, userId, params = {}, options = {}) {
 }
 
 export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate, plan = "free", beforeGoogleRequest = null }) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate
+    || !Number.isFinite(Date.parse(`${startDate}T00:00:00Z`)) || !Number.isFinite(Date.parse(`${endDate}T00:00:00Z`))) {
     throw new Error("invalid_report_date_range");
   }
   const [site, property] = await Promise.all([
@@ -302,9 +303,10 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
 
   const entitlements = getPlanEntitlements(plan);
   const periodDays = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000) + 1;
+  if (!Number.isInteger(periodDays) || periodDays < 1) throw new Error("invalid_report_date_range");
   if (periodDays > entitlements.maxReportDays) throw new Error("plan_report_range_exceeded");
-  const accessToken = await getAccessToken(env, userId);
   const usage = await beforeGoogleRequest?.();
+  const accessToken = await getAccessToken(env, userId);
   const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
   const previousEnd = new Date(Date.parse(`${startDate}T00:00:00Z`) - 86_400_000);
   const previousStart = new Date(previousEnd);
