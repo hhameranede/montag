@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="index,follow">
+  <meta name="description" content="How OrgaRank collects, uses, stores and protects account and Google Search Console and Analytics data.">
+  <title>Privacy Policy — OrgaRank</title>
+  <style>
+    :root{color-scheme:light;--ink:#1b2b25;--muted:#64736b;--line:#e5e9e3;--paper:#f7f8f5;--accent:#d9ec9b}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.75 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    header,main,footer{width:min(860px,calc(100% - 40px));margin:auto}header{padding:28px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:20px;align-items:center}
+    a{color:inherit}header a{text-decoration:none;font-weight:700}header nav{display:flex;gap:18px;font-size:14px;color:var(--muted)}
+    main{padding:58px 0 80px} .eyebrow{font-size:12px;letter-spacing:.14em;font-weight:700;color:var(--muted)}h1{font-size:clamp(36px,7vw,56px);line-height:1.08;letter-spacing:-.05em;margin:12px 0} .intro{font-size:18px;color:var(--muted);max-width:700px}
+    h2{font-size:22px;letter-spacing:-.025em;margin:38px 0 8px}p,li{color:#46554d}ul{padding-left:22px}.notice{margin:28px 0;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:white;color:#46554d}
+    footer{border-top:1px solid var(--line);padding:22px 0 36px;color:var(--muted);font-size:13px}
+  </style>
+</head>
+<body>
+<header><a href="/">OrgaRank</a><nav><a href="/terms.html">Terms</a><a href="/">Home</a></nav></header>
+<main>
+  <div class="eyebrow">LEGAL · LAST UPDATED 23 DECEMBER 2026</div>
+  <h1>Privacy Policy</h1>
+  <p class="intro">This policy explains how OrgaRank handles account information and Google data when you use our organic search analytics service.</p>
+  <div class="notice"><strong>Before publication:</strong> Replace this notice with a verified privacy contact email and confirm the operational details below. This draft must not be submitted to Google or published as final until those details are confirmed.</div>
+
+  <h2>1. Information we collect</h2>
+  <ul>
+    <li><strong>Account information:</strong> your Google account's stable identifier, verified email address, display name and profile image, used to create and secure your OrgaRank account.</li>
+    <li><strong>Session and security information:</strong> a one-way hash of your session token, session creation/expiry/last-seen timestamps, and short-lived OAuth state records used to protect sign-in and connection flows.</li>
+    <li><strong>Google data, only after you choose Connect Google:</strong> encrypted OAuth access and refresh tokens, the approved read-only scopes, the Search Console sites and GA4 properties available to your account, and report metrics you request.</li>
+    <li><strong>Service requests:</strong> the selected property identifiers and report date ranges needed to retrieve the analytics you ask OrgaRank to display.</li>
+  </ul>
+
+  <h2>2. How we use information</h2>
+  <p>We use account information to authenticate you, maintain your workspace and protect your session. If you separately connect Google, we use the authorized data only to discover your available properties and provide the Search Console and Google Analytics reporting features you request. We do not use Google user data for advertising, sell it, or use it to train generalized AI models.</p>
+
+  <h2>3. Google API data and Limited Use</h2>
+  <p>Google access is optional and separate from OrgaRank sign-in. The data connection requests only the read-only Google Search Console scope <code>webmasters.readonly</code> and Google Analytics scope <code>analytics.readonly</code>. OrgaRank does not request permission to modify your Google properties.</p>
+  <p>OrgaRank's use and transfer of information received from Google APIs complies with the Google API Services User Data Policy, including the Limited Use requirements. We use that data to provide or improve user-facing features that are visible in the application, for security, and to comply with applicable law. We do not transfer Google user data to third parties except as needed to provide the service, for security, or as required by law.</p>
+
+  <h2>4. Storage and security</h2>
+  <p>OrgaRank is hosted on Cloudflare Workers and stores account, workspace and authorized connection records in Cloudflare D1. Google access and refresh tokens are encrypted server-side using AES-256-GCM before storage. Session tokens are stored as one-way hashes and delivered to your browser in Secure, HttpOnly, SameSite cookies. OAuth authorization uses state, nonce and PKCE protections.</p>
+  <p>No security measure can guarantee absolute security. We maintain safeguards appropriate to the data and the service, and restrict access to information to what is needed to operate OrgaRank.</p>
+
+  <h2>5. Sharing and service providers</h2>
+  <p>We do not sell personal information. Google receives authorization requests and provides the Google data you explicitly authorize. Cloudflare provides the hosting, application runtime and database infrastructure used to operate OrgaRank. We do not disclose Google user data to advertisers or data brokers.</p>
+
+  <h2>6. Retention and your choices</h2>
+  <p>You can disconnect Google from your OrgaRank workspace. Disconnecting asks Google to revoke the stored refresh token where possible and deletes the locally stored encrypted tokens and discovered property records. Your OrgaRank account and workspace remain available after disconnecting Google.</p>
+  <p>Session records expire according to the session lifetime and can be removed when you sign out. Account deletion and a self-service data export are not currently available in the application. To request account or personal-data deletion, contact the privacy address listed below. We will retain information only for as long as needed for the purposes described here or as required by law.</p>
+
+  <h2>7. Cookies</h2>
+  <p>OrgaRank uses essential, first-party cookies for authenticated sessions and short-lived OAuth security state. These cookies are required for sign-in and account security; the application does not use them for cross-site advertising.</p>
+
+  <h2>8. International processing</h2>
+  <p>Our infrastructure providers may process information in data centers outside your country. Where required, we use appropriate safeguards for international transfers.</p>
+
+  <h2>9. Changes to this policy</h2>
+  <p>We may update this policy as OrgaRank changes. We will update the date above when a revised version is published. Material changes will be communicated through the service where appropriate.</p>
+
+  <h2>10. Contact</h2>
+  <p>Privacy questions and deletion requests: <strong>[ADD A VERIFIED PRIVACY CONTACT EMAIL BEFORE PUBLICATION]</strong>.</p>
+</main>
+<footer>OrgaRank · Organic Search Intelligence</footer>
+</body>
+</html>
