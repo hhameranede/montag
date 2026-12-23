@@ -222,7 +222,7 @@ export default function AuthPage() {
                       </section>
                       <section className="integration-breakdown">
                         <b>Top pages</b>
-                        {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td><a href={item.name} target="_blank" rel="noreferrer">{item.name}</a></td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
+                        {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
                       </section>
                     </div>
                     <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Search Console returns its top rows for each dimension.</small>
