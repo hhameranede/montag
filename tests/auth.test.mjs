@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  clearOAuthStateCookie,
   clearSessionCookie,
+  createOAuthStateCookie,
   constantTimeEqual,
   createSessionCookie,
   isSameOriginMutation,
@@ -94,4 +96,21 @@ test("logout rejects cross-origin requests and does not mutate a session", async
   );
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "invalid_origin" });
+});
+
+
+test("OAuth state cookie is browser-bound and short-lived", () => {
+  const cookie = createOAuthStateCookie("random-state");
+  assert.match(cookie, /^__Host-orgarank_oauth_state=random-state;/);
+  assert.match(cookie, /Path=\//);
+  assert.match(cookie, /Max-Age=600/);
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /Secure/);
+  assert.match(cookie, /SameSite=Lax/);
+});
+
+test("OAuth state cookie is cleared after the callback", () => {
+  const cookie = clearOAuthStateCookie();
+  assert.match(cookie, /^__Host-orgarank_oauth_state=;/);
+  assert.match(cookie, /Max-Age=0/);
 });
