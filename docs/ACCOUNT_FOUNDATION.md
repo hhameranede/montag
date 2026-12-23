@@ -56,3 +56,12 @@ This change introduces the first server-side account and workspace foundation. I
 - Migration `0004_free_grant_claims.sql` creates a separate anti-abuse ledger keyed by a one-way SHA-256 hash of the stable Google subject. Account deletion preserves this minimal record for up to 24 months, so deleting and recreating an account does not renew the one-time free allowance.
 - The eligibility marker is surfaced in the authenticated session as `freeGrantEligible`. A future grant service must atomically set `free_grant_claimed_at` when it issues the one-time allowance and refuse issuance when the marker is false. The current application does not yet implement a credit ledger or automated free-credit issuance.
 - The retention period and purpose are disclosed in the Privacy Policy and Terms. A daily Cloudflare Cron Trigger removes expired tombstones. The pseudonymous ledger is not used for analytics or advertising.
+
+
+## Google OAuth start rate limiting — isolated review branch
+
+- Google identity sign-in and authenticated Google data-connection start endpoints share a per-client-IP limit of 20 attempts per fixed 10-minute window.
+- The Worker reads Cloudflare's `CF-Connecting-IP` header and stores only a SHA-256 digest with the window start and request count in `oauth_start_rate_limits`; the raw address is not written to this D1 ledger.
+- The D1 upsert is atomic. Once the limit is reached, subsequent attempts are rejected with HTTP 429 and `Retry-After`, without creating additional OAuth state rows or incrementing the saturated counter. If the rate-limit store is unavailable, OAuth start fails closed with HTTP 503.
+- Migration `0006_oauth_start_rate_limits.sql` creates the ledger and its indexed cleanup column. Buckets become eligible for deletion after 24 hours and are removed by the daily scheduled cleanup.
+- The corresponding Privacy Policy disclosure is included in the same review branch. The rate-limit migration and Worker code are not applied to Production; migration and deployment remain separate approval gates.
