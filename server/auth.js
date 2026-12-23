@@ -240,8 +240,10 @@ async function consumeOAuthStartRateLimit(env, request, now = Date.now()) {
        request_count = CASE
          WHEN oauth_start_rate_limits.window_start = excluded.window_start
          THEN oauth_start_rate_limits.request_count + 1 ELSE 1 END
+     WHERE oauth_start_rate_limits.window_start != excluded.window_start
+        OR oauth_start_rate_limits.request_count < ?
      RETURNING request_count`,
-  ).bind(ipHash, windowStart).first();
+  ).bind(ipHash, windowStart, OAUTH_START_RATE_LIMIT).first();
 
   return {
     allowed: Boolean(result && result.request_count <= OAUTH_START_RATE_LIMIT),
