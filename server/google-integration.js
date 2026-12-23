@@ -187,7 +187,7 @@ export async function discoverGoogleProperties(env, userId) {
   ).filter((property) => property.propertyId);
 
   const now = new Date().toISOString();
-  const statements = [...searchConsoleProperties, ...analyticsProperties].map((property) =>
+  const statements = [env.DB.prepare("DELETE FROM google_properties WHERE user_id = ?").bind(userId), ...[...searchConsoleProperties, ...analyticsProperties].map((property) =>
     env.DB.prepare(
       `INSERT INTO google_properties
          (user_id, provider, external_id, display_name, permission_level, metadata_json, created_at, updated_at)
@@ -207,8 +207,8 @@ export async function discoverGoogleProperties(env, userId) {
       now,
       now,
     ),
-  );
-  if (statements.length) await env.DB.batch(statements);
+  )];
+  await env.DB.batch(statements);
 
   return { searchConsoleProperties, analyticsProperties, discoveredAt: now };
 }
