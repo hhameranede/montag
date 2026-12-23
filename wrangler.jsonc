@@ -4,6 +4,9 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-23",
   "workers_dev": true,
+  "vars": {
+    "GOOGLE_REDIRECT_URI": "https://orgarank.tech/api/auth/google/callback"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
