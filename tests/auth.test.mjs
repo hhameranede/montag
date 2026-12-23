@@ -343,10 +343,16 @@ test("Google analytics report requests daily, query, page and query-page Search 
 
 test("Google OAuth start is rate-limited per client IP before creating state", async () => {
   let stateWrites = 0;
+  let rateLimitSql = "";
+  let rateLimitValues = [];
   const db = {
     prepare(sql) {
       return {
-        bind() {
+        bind(...values) {
+          if (sql.includes("oauth_start_rate_limits")) {
+            rateLimitSql = sql;
+            rateLimitValues = values;
+          }
           return {
             first: async () => sql.includes("oauth_start_rate_limits") ? null : null,
             run: async () => { if (sql.includes("oauth_login_states")) stateWrites += 1; return { success: true }; },
@@ -373,6 +379,9 @@ test("Google OAuth start is rate-limited per client IP before creating state", a
     error: "rate_limited",
     message: "Too many Google sign-in attempts. Please try again later.",
   });
+  assert.match(rateLimitSql, /request_count < \\?/);
+  assert.equal(rateLimitValues.length, 3);
+  assert.equal(rateLimitValues[2], 20, "the SQL guard must use the configured per-window limit");
   assert.equal(stateWrites, 0, "blocked attempts must not create OAuth state rows");
 });
 
