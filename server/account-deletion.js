@@ -46,9 +46,6 @@ export async function ensureFreeGrantClaim(env, googleSub, nowIso = new Date().t
   const hash = await getGoogleSubjectHash(googleSub);
   const nowIsoValue = nowIso;
   await env.DB.prepare(
-    "DELETE FROM plan_usage WHERE subject_hash = ? AND retention_expires_at IS NOT NULL AND retention_expires_at <= ?",
-  ).bind(hash, nowIsoValue).run();
-  await env.DB.prepare(
     `UPDATE free_grant_claims
         SET first_seen_at = ?, free_grant_claimed_at = NULL, account_deleted_at = NULL, retention_expires_at = NULL
       WHERE google_sub_hash = ? AND retention_expires_at IS NOT NULL AND retention_expires_at <= ?`,
