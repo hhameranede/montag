@@ -35,12 +35,18 @@ test("plan definitions enforce clear Free, Developer and Pro feature boundaries"
   assert.equal(free.maxReportDays, 28);
   assert.equal(free.features.keywordCannibalization, false);
   assert.equal(free.limits.urlInspectionsPerMonth, 0);
+  assert.equal(free.limits.sitemapAuditsPerMonth, 0);
+  assert.equal(free.features.technicalSeoAudit, false);
   assert.equal(developer.maxReportDays, 90);
   assert.equal(developer.features.csvExport, true);
   assert.equal(developer.features.searchIntent, false);
+  assert.equal(developer.features.technicalSeoAudit, true);
+  assert.equal(developer.limits.sitemapAuditsPerMonth, 5);
   assert.equal(pro.maxReportDays, 487);
   assert.equal(pro.features.searchIntent, true);
   assert.equal(pro.features.bulkUrlInspection, true);
+  assert.equal(pro.features.technicalSeoAudit, true);
+  assert.equal(pro.limits.sitemapAuditsPerMonth, 30);
   assert.equal(developer.features.bulkUrlInspection, false);
   assert.equal(pro.limits.queryRows, 25000);
   assert.equal(getPlanEntitlements("unknown").key, "free");
