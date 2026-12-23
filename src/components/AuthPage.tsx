@@ -8,7 +8,7 @@ type AuthState = {
   workspaces?: Array<{ id: string; name: string; slug: string; role: string }>;
 };
 
-type GoogleProperty = { external_id: string; display_name: string; permission_level: string };
+type GoogleProperty = { external_id?: string; display_name?: string; permission_level?: string; propertyId?: string; displayName?: string; permissionLevel?: string };
 type GoogleStatus = {
   connected: boolean;
   connectedAt?: string;
@@ -101,7 +101,7 @@ export default function AuthPage() {
   }
 
   const errorMessages: Record<string, string> = {
-    not_configured: "Google sign-in is not configured yet. The account foundation is ready for setup.",
+    not_configured: "Google sign-in is not configured yet. The account foundation and secure token storage must be configured first.",
     google_denied: "Google sign-in was cancelled.",
     invalid_state: "This sign-in link expired or was already used. Please try again.",
     invalid_callback: "Google returned an incomplete sign-in response. Please try again.",
@@ -146,12 +146,12 @@ export default function AuthPage() {
                   <div className="integration-source">
                     <b>Google Search Console</b>
                     <span>{googleStatus.searchConsoleProperties.length} properties discovered</span>
-                    {googleStatus.searchConsoleProperties.slice(0, 4).map((property) => <small key={property.external_id}>{property.display_name} · {property.permission_level}</small>)}
+                    {googleStatus.searchConsoleProperties.slice(0, 4).map((property) => <small key={property.external_id || property.propertyId}>{property.display_name || property.displayName} · {property.permission_level || property.permissionLevel}</small>)}
                   </div>
                   <div className="integration-source">
                     <b>Google Analytics 4</b>
                     <span>{googleStatus.analyticsProperties.length} properties discovered</span>
-                    {googleStatus.analyticsProperties.slice(0, 4).map((property) => <small key={property.external_id}>{property.display_name} · ID {property.external_id}</small>)}
+                    {googleStatus.analyticsProperties.slice(0, 4).map((property) => <small key={property.external_id || property.propertyId}>{property.display_name || property.displayName} · ID {property.external_id || property.propertyId}</small>)}
                   </div>
                   {googleStatus.error && <p className="integration-error">{googleStatus.error}</p>}
                   <div className="integration-actions">
@@ -170,7 +170,7 @@ export default function AuthPage() {
             <p className="auth-description">Sign in with Google. Your first sign-in creates a private workspace for your account.</p>
             {error && <div className="auth-message" role="alert">{errorMessages[error] || "Sign-in could not be completed."}</div>}
             {auth?.setupRequired ? (
-              <div className="auth-message auth-message-muted">Account setup is not active yet. The database and Google OAuth configuration must be connected before sign-in can begin.</div>
+              <div className="auth-message auth-message-muted">Account setup is not active yet. The database, Google OAuth credentials, and token-encryption secret must be configured before sign-in can begin.</div>
             ) : (
               <a className="auth-primary" href="/api/auth/google/start"><span className="google-mark">G</span> Continue with Google <ArrowIcon /></a>
             )}
