@@ -15,6 +15,7 @@ function quotaDb(initial = 0) {
       return { bind(...values) { return {
         first: async () => {
           if (sql.includes("INSERT INTO plan_usage")) {
+            assert.match(sql, /ON CONFLICT\(subject_hash, feature, period_start\)/);
             const limit = values[4];
             if (count >= limit) return null;
             count += 1;
@@ -50,7 +51,7 @@ test("UTC monthly quota periods reset at the first day of the next month", () =>
   assert.equal(utcNextMonth("2026-12-23T23:59:00.000Z"), "2027-01-01T00:00:00.000Z");
 });
 
-test("monthly quota increments atomically and refuses requests at the limit", async () => {
+test("monthly quota upsert targets the pseudonymous primary key and refuses requests at the limit", async () => {
   const db = quotaDb();
   const now = new Date("2026-12-23T10:00:00.000Z");
   assert.equal((await consumeMonthlyQuota(db, "user-1", "reports", 2, now)).remaining, 1);
