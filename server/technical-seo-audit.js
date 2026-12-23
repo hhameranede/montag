@@ -94,7 +94,7 @@ export function buildTechnicalSeoAudit({ siteUrl, sitemaps = [], inspections = [
       });
       continue;
     }
-    if (item.robotsTxtState === "DISALLOWED" || item.indexingState.includes("BLOCKED_BY_ROBOTS")) {
+    if (item.robotsTxtState === "DISALLOWED" || item.indexingState?.includes("BLOCKED_BY_ROBOTS")) {
       findings.push({
         id: "robots_blocked_url",
         severity: "critical",
