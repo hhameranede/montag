@@ -9,7 +9,6 @@ CREATE TABLE IF NOT EXISTS google_oauth_connections (
 );
 
 CREATE TABLE IF NOT EXISTS google_properties (
-  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   provider TEXT NOT NULL CHECK (provider IN ('search_console', 'analytics')),
   external_id TEXT NOT NULL,
@@ -18,7 +17,7 @@ CREATE TABLE IF NOT EXISTS google_properties (
   metadata_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  UNIQUE (user_id, provider, external_id)
+  PRIMARY KEY (user_id, provider, external_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_google_properties_user_provider
