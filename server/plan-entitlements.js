@@ -8,6 +8,7 @@ const PLAN_DEFINITIONS = {
     queryPageRows: 0,
     reportsPerMonth: 30,
     urlInspectionsPerMonth: 0,
+    sitemapAuditsPerMonth: 0,
     features: {
       seoOpportunities: true,
       keywordCannibalization: false,
@@ -18,6 +19,7 @@ const PLAN_DEFINITIONS = {
       bulkUrlInspection: false,
       searchIntent: false,
       countryDeviceBreakdown: false,
+      technicalSeoAudit: true,
     },
   },
   developer: {
@@ -29,6 +31,7 @@ const PLAN_DEFINITIONS = {
     queryPageRows: 5000,
     reportsPerMonth: 300,
     urlInspectionsPerMonth: 25,
+    sitemapAuditsPerMonth: 5,
     features: {
       seoOpportunities: true,
       keywordCannibalization: true,
@@ -50,6 +53,7 @@ const PLAN_DEFINITIONS = {
     queryPageRows: 25000,
     reportsPerMonth: 2000,
     urlInspectionsPerMonth: 500,
+    sitemapAuditsPerMonth: 30,
     features: {
       seoOpportunities: true,
       keywordCannibalization: true,
@@ -60,6 +64,7 @@ const PLAN_DEFINITIONS = {
       bulkUrlInspection: true,
       searchIntent: true,
       countryDeviceBreakdown: true,
+      technicalSeoAudit: true,
     },
   },
 };
