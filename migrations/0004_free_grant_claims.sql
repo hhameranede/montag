@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS free_grant_claims (
   google_sub_hash TEXT PRIMARY KEY,
   first_seen_at TEXT NOT NULL,
-  free_grant_claimed_at TEXT NOT NULL,
+  free_grant_claimed_at TEXT,
   account_deleted_at TEXT,
   retention_expires_at TEXT
 );
