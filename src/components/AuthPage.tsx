@@ -349,7 +349,23 @@ export default function AuthPage() {
                       </section>
                       <section className="integration-breakdown">
                         <b>Top pages</b>
-                        {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
+                        {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th><th>Google index</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td><td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
+                        {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
+                        {Object.entries(urlInspections).map(([url, result]) => (
+                          <article className="url-inspection-result" key={url}>
+                            <div className="url-inspection-heading"><b>{url}</b><span className={`url-verdict ${result.indexStatus.verdict.toLowerCase()}`}>{result.indexStatus.verdict}</span></div>
+                            <p>{result.indexStatus.coverageState || "Google has not provided a coverage state for this URL."}</p>
+                            <div className="url-inspection-grid">
+                              <span>Robots: <b>{result.indexStatus.robotsTxtState || "—"}</b></span>
+                              <span>Indexing: <b>{result.indexStatus.indexingState || "—"}</b></span>
+                              <span>Fetch: <b>{result.indexStatus.pageFetchState || "—"}</b></span>
+                              <span>Rich results: <b>{result.richResultsVerdict || "—"}</b></span>
+                            </div>
+                            {result.indexStatus.lastCrawlTime && <small>Last crawled: {new Date(result.indexStatus.lastCrawlTime).toLocaleString()}</small>}
+                            {result.indexStatus.googleCanonical && result.indexStatus.userCanonical && result.indexStatus.googleCanonical !== result.indexStatus.userCanonical && <p className="url-canonical-warning">Canonical mismatch: Google selected {result.indexStatus.googleCanonical}, while the page declares {result.indexStatus.userCanonical}.</p>}
+                            {result.inspectionResultLink && <a className="url-inspection-link" href={result.inspectionResultLink} target="_blank" rel="noreferrer">Open full inspection in Search Console</a>}
+                          </article>
+                        ))}
                       </section>
                     </div>
                     <section className="seo-opportunities" aria-labelledby="seo-opportunities-title">
