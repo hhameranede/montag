@@ -26,6 +26,18 @@ type SeoOpportunity = {
   reason: string;
   nextStep: string;
 };
+type CannibalizationFinding = {
+  id: string;
+  query: string;
+  totalImpressions: number;
+  totalClicks: number;
+  pageCount: number;
+  signal: "stronger" | "review";
+  reason: string;
+  pages: Array<{ url: string; clicks: number; impressions: number; ctr: number; position: number }>;
+  distribution: { leadingPageShare: number; secondPageShare: number };
+  recommendation: string;
+};
 type GoogleReport = {
   range: { startDate: string; endDate: string };
   searchConsole: {
@@ -38,6 +50,7 @@ type GoogleReport = {
   };
   analytics: { sessions: number; users: number; engagementRate: number; conversions: number };
   opportunities: SeoOpportunity[];
+  cannibalization: CannibalizationFinding[];
 };
 
 export default function AuthPage() {
@@ -288,6 +301,37 @@ export default function AuthPage() {
                           <div className="seo-opportunity-action"><b>Suggested next step</b><span>{item.nextStep}</span></div>
                         </article>
                       )) : <p>No qualifying opportunities were found in the returned rows for this date range. This does not mean the site has no SEO issues.</p>}
+                    </section>
+                    <section className="cannibalization-tool" aria-labelledby="cannibalization-title">
+                      <div className="seo-opportunities-heading">
+                        <div><b id="cannibalization-title">Keyword cannibalization</b><span>Potential query overlap detected from Search Console query-to-page data.</span></div>
+                        <span>{report.cannibalization.length} flagged</span>
+                      </div>
+                      {report.cannibalization.length ? report.cannibalization.map((finding) => (
+                        <article className="cannibalization-card" key={finding.id}>
+                          <div className="seo-opportunity-top">
+                            <span className={`seo-priority ${finding.signal === "stronger" ? "high" : "medium"}`}>{finding.signal === "stronger" ? "Review first" : "Monitor"}</span>
+                            <span className="seo-opportunity-kind">{finding.pageCount} landing pages</span>
+                          </div>
+                          <b className="seo-opportunity-target">{finding.query}</b>
+                          <p>{finding.reason}</p>
+                          <div className="seo-opportunity-evidence">
+                            <span>{finding.totalImpressions.toLocaleString()} impressions</span>
+                            <span>{finding.totalClicks.toLocaleString()} clicks</span>
+                            <span>{(finding.distribution.leadingPageShare * 100).toFixed(0)}% leading page share</span>
+                          </div>
+                          <div className="cannibalization-pages">
+                            {finding.pages.map((page) => (
+                              <div key={page.url}>
+                                <span>{page.url}</span>
+                                <small>{page.impressions.toLocaleString()} impressions · position {page.position.toFixed(1)}</small>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="seo-opportunity-action"><b>Recommended review</b><span>{finding.recommendation}</span></div>
+                        </article>
+                      )) : <p>No potential query overlap met the minimum data thresholds in the returned rows. This is not a site-wide guarantee that cannibalization is absent.</p>}
+                      <small>These are review signals, not proof of a ranking conflict. Search Console returns a bounded top-row dataset.</small>
                     </section>
                     <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Opportunities use transparent product heuristics on the returned top rows; they are not ranking guarantees or traffic forecasts.</small>
                   </div>}
