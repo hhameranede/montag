@@ -240,6 +240,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
         dimensions: [{ name: "date" }],
         metrics: [{ name: "sessions" }, { name: "totalUsers" }, { name: "engagementRate" }, { name: "conversions" }],
         limit: "10000",
+        metricAggregations: ["TOTAL"],
       }),
     }),
   ]);
@@ -248,8 +249,11 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
   const clicks = searchRows.reduce((total, row) => total + Number(row.clicks || 0), 0);
   const impressions = searchRows.reduce((total, row) => total + Number(row.impressions || 0), 0);
   const weightedPosition = searchRows.reduce((total, row) => total + Number(row.position || 0) * Number(row.impressions || 0), 0);
+  const analyticsRows = analytics.rows || [];
   const analyticsTotals = analytics.totals?.[0]?.metricValues || [];
-  const metricValue = (index) => Number(analyticsTotals[index]?.value || 0);
+  const metricValue = (index) => analyticsTotals.length
+    ? Number(analyticsTotals[index]?.value || 0)
+    : analyticsRows.reduce((total, row) => total + Number(row.metricValues?.[index]?.value || 0), 0);
 
   return {
     range: { startDate, endDate },
@@ -271,7 +275,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       users: metricValue(1),
       engagementRate: metricValue(2),
       conversions: metricValue(3),
-      daily: (analytics.rows || []).map((row) => ({
+      daily: analyticsRows.map((row) => ({
         date: row.dimensionValues?.[0]?.value || "",
         sessions: Number(row.metricValues?.[0]?.value || 0),
         users: Number(row.metricValues?.[1]?.value || 0),
