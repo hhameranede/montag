@@ -16,6 +16,7 @@ test("Google subject abuse key is stable and does not contain the source identif
 
 test("free grant eligibility is not restored by an account recreation tombstone", async () => {
   const existing = {
+    free_grant_claimed_at: "2026-12-23T12:00:00.000Z",
     account_deleted_at: "2026-12-23T12:00:00.000Z",
     retention_expires_at: "2028-12-22T12:00:00.000Z",
   };
@@ -25,7 +26,7 @@ test("free grant eligibility is not restored by an account recreation tombstone"
         bind() {
           return {
             run: async () => ({ success: true }),
-            first: async () => sql.includes("SELECT account_deleted_at") ? existing : null,
+            first: async () => sql.includes("SELECT free_grant_claimed_at") ? existing : null,
           };
         },
       };
@@ -44,11 +45,11 @@ test("free grant eligibility is created once for a new Google identity", async (
           return {
             run: async () => {
               if (sql.includes("INSERT OR IGNORE INTO free_grant_claims") && !claim) {
-                claim = { account_deleted_at: null, retention_expires_at: null, values };
+                claim = { free_grant_claimed_at: null, account_deleted_at: null, retention_expires_at: null, values };
               }
               return { success: true };
             },
-            first: async () => sql.includes("SELECT account_deleted_at") ? claim : null,
+            first: async () => sql.includes("SELECT free_grant_claimed_at") ? claim : null,
           };
         },
       };
