@@ -1,3 +1,7 @@
+ALTER TABLE users
+  ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'
+  CHECK (plan IN ('free', 'developer', 'pro'));
+
 CREATE TABLE IF NOT EXISTS plan_usage (
   subject_hash TEXT NOT NULL,
   feature TEXT NOT NULL CHECK (feature IN ('reports', 'url_inspections', 'sitemap_audits')),
