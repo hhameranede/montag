@@ -698,3 +698,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #89a85d; outline-offs
   .plan-tier-card > div,.plan-tier-card p { grid-column:1 / -1; }
   .plan-usage-grid,.plan-insight-grid { grid-template-columns:1fr; }
 }
+
+.bulk-inspection-controls { display:flex; align-items:center; flex-wrap:wrap; gap:9px; margin:10px 0; padding:9px; border:1px solid #e5ece0; border-radius:7px; background:#f9fbf7; }
+.bulk-inspection-controls small { color:#879286; font-size:8px; line-height:1.5; }
+.bulk-inspection-controls input[type="checkbox"] { width:14px; height:14px; accent-color:#718b5b; cursor:pointer; }
