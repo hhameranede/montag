@@ -298,8 +298,8 @@ export async function getGoogleSitemaps(env, userId, siteUrl, options = {}) {
   ).bind(userId, siteUrl).first();
   if (!property) throw new Error("google_property_not_authorized");
 
-  await options.beforeGoogleRequest?.();
   const accessToken = await getAccessToken(env, userId);
+  await options.beforeGoogleRequest?.();
   const endpoint = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/sitemaps`;
   const payload = await fetchGoogleJson(endpoint, accessToken);
   return (Array.isArray(payload.sitemap) ? payload.sitemap : []).slice(0, 100).map((item) => ({
