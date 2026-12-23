@@ -232,3 +232,32 @@ test("bulk URL inspection is Pro-only and rejects batches larger than twenty", a
   assert.equal(proResponse.status, 400);
   assert.equal((await proResponse.json()).maxBatchSize, 20);
 });
+
+
+test("single URL inspection rejects oversized JSON bodies before any quota or Google request", async () => {
+  const siteUrl = "https://example.com/";
+  const { env, getUsage } = await createBatchEnv(siteUrl);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error("Google must not be called for an oversized request");
+  };
+  try {
+    const response = await handleGoogleIntegrationRequest(
+      new Request("https://orgarank.tech/api/google/inspect-url", {
+        method: "POST",
+        headers: { Origin: "https://orgarank.tech", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          siteUrl,
+          inspectionUrl: `https://example.com/${"x".repeat(50_100)}`,
+        }),
+      }),
+      env,
+      { user: { id: "user-1", plan: { key: "developer" } } },
+    );
+    assert.equal(response.status, 413);
+    assert.equal((await response.json()).error, "inspection_request_too_large");
+    assert.equal(getUsage(), 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
