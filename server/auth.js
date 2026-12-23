@@ -264,7 +264,7 @@ async function beginGoogleLogin(request, env) {
 }
 
 async function completeGoogleLogin(request, env) {
-  if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI) {
+  if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
     return redirectToLogin(request, "not_configured", true);
   }
 
@@ -374,7 +374,7 @@ async function currentUser(request, env) {
   if (!session) {
     return json({
       authenticated: false,
-      setupRequired: !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI,
+      setupRequired: !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI || !env.GOOGLE_TOKEN_ENCRYPTION_KEY,
     });
   }
 
