@@ -7,7 +7,7 @@ test("quotes CSV cells and escapes embedded quotes, commas and line breaks", () 
     { key: "query", label: "Search query" },
     { key: "clicks", label: "Clicks" },
   ]);
-  assert.equal(csv, '"Search query","Clicks"\\r\\n"best ""green"", organic\nsearch","12"');
+  assert.equal(csv, '"Search query","Clicks"\r\n"best ""green"", organic\nsearch","12"');
 });
 
 test("neutralizes spreadsheet formulas in untrusted text but keeps numeric values numeric", () => {
@@ -15,7 +15,7 @@ test("neutralizes spreadsheet formulas in untrusted text but keeps numeric value
     { key: "query", label: "Query" },
     { key: "clicks", label: "Clicks" },
   ]);
-  assert.equal(csv, '"Query","Clicks"\\r\\n"\' =HYPERLINK(""https://evil.test"")","-4"');
+  assert.equal(csv, '"Query","Clicks"\r\n"\' =HYPERLINK(""https://evil.test"")","-4"');
 });
 
 test("returns a header row for empty datasets", () => {
