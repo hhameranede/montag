@@ -46,6 +46,9 @@ export async function ensureFreeGrantClaim(env, googleSub, nowIso = new Date().t
   const hash = await getGoogleSubjectHash(googleSub);
   const nowIsoValue = nowIso;
   await env.DB.prepare(
+    "DELETE FROM plan_usage WHERE subject_hash = ? AND retention_expires_at IS NOT NULL AND retention_expires_at <= ?",
+  ).bind(hash, nowIsoValue).run();
+  await env.DB.prepare(
     `UPDATE free_grant_claims
         SET first_seen_at = ?, free_grant_claimed_at = NULL, account_deleted_at = NULL, retention_expires_at = NULL
       WHERE google_sub_hash = ? AND retention_expires_at IS NOT NULL AND retention_expires_at <= ?`,
@@ -141,6 +144,7 @@ export async function handleAccountDeletionRequest(request, env) {
          account_deleted_at = excluded.account_deleted_at,
          retention_expires_at = excluded.retention_expires_at`,
     ).bind(googleSubHash, nowIso, nowIso, expiresAt),
+    env.DB.prepare("UPDATE plan_usage SET retention_expires_at = ? WHERE subject_hash = ?").bind(expiresAt, googleSubHash),
     env.DB.prepare(
       `DELETE FROM workspaces
         WHERE id IN (SELECT workspace_id FROM workspace_memberships WHERE user_id = ?)
