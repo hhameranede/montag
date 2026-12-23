@@ -349,6 +349,7 @@ export default function AuthPage() {
                       </section>
                       <section className="integration-breakdown">
                         <b>Top pages</b>
+                        <small>Inspect URL checks Google's indexed version only; it does not test the live page or request indexing. Each inspection uses Google's URL Inspection quota.</small>
                         {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th><th>Google index</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td><td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
                         {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
                         {Object.entries(urlInspections).map(([url, result]) => (
