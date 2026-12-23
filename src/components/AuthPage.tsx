@@ -4,7 +4,7 @@ import { ArrowIcon, Brand, CheckIcon, GridIcon } from "./Brand";
 type AuthState = {
   authenticated: boolean;
   setupRequired?: boolean;
-  user?: { id: string; email: string; name: string; picture: string | null };
+  user?: { id: string; email: string; name: string; picture: string | null; freeGrantEligible?: boolean };
   workspaces?: Array<{ id: string; name: string; slug: string; role: string }>;
 };
 
@@ -34,6 +34,10 @@ export default function AuthPage() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(null);
   const [discovering, setDiscovering] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -142,6 +146,31 @@ export default function AuthPage() {
     }
   }
 
+  async function deleteAccount() {
+    if (deleteConfirmation !== "DELETE") return;
+    setDeletingAccount(true);
+    setDeleteError("");
+    try {
+      const response = await fetch("/api/auth/delete-account", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmation: "DELETE" }),
+      });
+      const value = await response.json() as { error?: string; deleted?: boolean };
+      if (!response.ok) {
+        if (value.error === "workspace_transfer_required") {
+          throw new Error("You are the only owner of a shared workspace. Transfer ownership or contact support before deleting this account.");
+        }
+        throw new Error("Account deletion could not be completed. Please try again or contact support.");
+      }
+      window.location.assign("/");
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "Account deletion failed.");
+      setDeletingAccount(false);
+    }
+  }
+
   const errorMessages: Record<string, string> = {
     not_configured: "Google sign-in is not configured yet. The account authentication configuration must be completed first.",
     google_denied: "Google authorization was cancelled.",
@@ -170,6 +199,7 @@ export default function AuthPage() {
             <div className="auth-eyebrow"><span /> ACCOUNT READY</div>
             <h1 id="auth-title">Welcome to your workspace.</h1>
             <p className="auth-description">You are signed in as <strong>{auth.user?.email}</strong>.</p>
+            {auth.user?.freeGrantEligible === false && <p className="account-retention-note" role="status">The one-time free allowance linked to this Google account has already been claimed. Deleting and recreating the account will not renew it.</p>}
             <div className="workspace-summary">
               <span className="workspace-icon"><GridIcon /></span>
               <span><b>{workspace?.name || "Your workspace"}</b><small>{workspace?.role || "member"} · Personal workspace</small></span>
@@ -236,6 +266,24 @@ export default function AuthPage() {
               )}
             </div>
             <button className="auth-secondary" type="button" onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button>
+            <section className="account-danger-zone" aria-labelledby="delete-account-title">
+              <h2 id="delete-account-title">Delete account</h2>
+              <p>Permanently delete your OrgaRank account, personal workspace, sessions and locally stored Google connection data. Google token revocation is attempted before local deletion.</p>
+              <p className="account-retention-note">Deleting and recreating an account does not reset a one-time free allowance. A one-way hash of your Google account identifier is retained for up to 24 months after deletion to prevent repeated free sign-ups. See the <a href="/privacy.html">Privacy Policy</a>.</p>
+              {!showDeleteAccount ? (
+                <button className="account-delete-trigger" type="button" onClick={() => setShowDeleteAccount(true)}>Delete my account</button>
+              ) : (
+                <div className="account-delete-confirm">
+                  <label htmlFor="delete-account-confirmation">Type DELETE to confirm</label>
+                  <input id="delete-account-confirmation" className="account-delete-input" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} autoComplete="off" />
+                  {deleteError && <p className="integration-error" role="alert">{deleteError}</p>}
+                  <div className="account-delete-actions">
+                    <button className="auth-secondary" type="button" onClick={() => { setShowDeleteAccount(false); setDeleteConfirmation(""); setDeleteError(""); }} disabled={deletingAccount}>Cancel</button>
+                    <button className="account-delete-trigger" type="button" onClick={deleteAccount} disabled={deletingAccount || deleteConfirmation !== "DELETE"}>{deletingAccount ? "Deleting…" : "Permanently delete account"}</button>
+                  </div>
+                </div>
+              )}
+            </section>
           </>
         ) : (
           <>

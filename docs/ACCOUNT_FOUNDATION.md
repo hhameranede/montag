@@ -46,3 +46,13 @@ This change introduces the first server-side account and workspace foundation. I
 - The Google data callback verifies that the connected Google subject matches the signed-in OrgaRank identity before storing encrypted tokens.
 - Migration `0003_separate_google_data_consent.sql` adds the OAuth purpose and user binding. It must be applied to Production D1 before deploying code that reads these columns.
 - This implementation remains on its review branch until tests pass and the owner approves the next release steps. No Production migration or deployment is included.
+
+
+## Account deletion and one-time free grant protection
+
+- Signed-in users can permanently delete their OrgaRank account through `POST /api/auth/delete-account`, protected by an authenticated session, exact same-origin validation, and an explicit typed `DELETE` confirmation.
+- Deletion attempts to revoke the Google refresh token, then removes local Google tokens, discovered properties, sessions, account and personal workspace data. Local deletion proceeds even if Google's revocation endpoint is unavailable.
+- If the user is the only owner of a shared workspace with other members, deletion is blocked until ownership is transferred; this avoids leaving a shared workspace without an owner.
+- Migration `0004_free_grant_claims.sql` creates a separate anti-abuse ledger keyed by a one-way SHA-256 hash of the stable Google subject. Account deletion preserves this minimal record for up to 24 months, so deleting and recreating an account does not renew the one-time free allowance.
+- The eligibility marker is surfaced in the authenticated session as `freeGrantEligible`. A future grant service must atomically set `free_grant_claimed_at` when it issues the one-time allowance and refuse issuance when the marker is false. The current application does not yet implement a credit ledger or automated free-credit issuance.
+- The retention period and purpose are disclosed in the Privacy Policy and Terms. A daily Cloudflare Cron Trigger removes expired tombstones. The pseudonymous ledger is not used for analytics or advertising.
