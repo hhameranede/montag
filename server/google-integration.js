@@ -239,7 +239,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     startDate: previousStart.toISOString().slice(0, 10),
     endDate: previousEnd.toISOString().slice(0, 10),
   };
-  const [searchConsole, queryReport, pageReport, queryPageReport, previousPageReport, analytics] = await Promise.all([
+  const [searchConsole, queryReport, pageReport, previousPageReport, queryPageReport, analytics] = await Promise.all([
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
