@@ -193,6 +193,29 @@ test("Free plan cannot run technical audits and unauthorized properties consume 
   }
 });
 
+test("technical audit rejects an out-of-property URL before sitemap quota or Google requests", async () => {
+  const { env, counts } = await createAuditEnv();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("google_must_not_be_called"); };
+  try {
+    const response = await handleGoogleIntegrationRequest(
+      new Request("https://orgarank.tech/api/google/technical-audit", {
+        method: "POST",
+        headers: { Origin: "https://orgarank.tech", "Content-Type": "application/json" },
+        body: JSON.stringify({ siteUrl, inspectionUrls: ["https://outside.example/private"] }),
+      }),
+      env,
+      { user: { id: "user-1", plan: { key: "developer" } }, quotaIdentityHash: "stable-subject-hash" },
+    );
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "inspection_url_outside_property");
+    assert.equal(counts.get("sitemap_audits") || 0, 0);
+    assert.equal(counts.get("url_inspections") || 0, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Pro technical audit caps URL samples at twenty and requires same-origin requests", async () => {
   const { env } = await createAuditEnv();
   const pro = { user: { id: "user-1", plan: { key: "pro" } }, quotaIdentityHash: "stable-subject-hash" };

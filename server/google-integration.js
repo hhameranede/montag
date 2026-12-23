@@ -221,7 +221,7 @@ export async function discoverGoogleProperties(env, userId) {
   return { searchConsoleProperties, analyticsProperties, discoveredAt: now };
 }
 
-export async function inspectGoogleUrl(env, userId, params = {}, options = {}) {
+export async function validateGoogleInspectionRequest(env, userId, params = {}) {
   const { siteUrl, inspectionUrl } = params && typeof params === "object" ? params : {};
   if (typeof siteUrl !== "string" || !siteUrl || typeof inspectionUrl !== "string" || inspectionUrl.length > 2048) {
     throw new Error("invalid_inspection_request");
@@ -263,6 +263,11 @@ export async function inspectGoogleUrl(env, userId, params = {}, options = {}) {
     }
   }
 
+  return { siteUrl, target };
+}
+
+export async function inspectGoogleUrl(env, userId, params = {}, options = {}) {
+  const { siteUrl, target } = await validateGoogleInspectionRequest(env, userId, params);
   await options.beforeGoogleRequest?.();
   const accessToken = await getAccessToken(env, userId);
   const payload = await fetchGoogleJson("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", accessToken, {
@@ -532,6 +537,10 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     }
 
     try {
+      // Preflight every sampled URL before consuming the audit quota or calling Google.
+      for (const inspectionUrl of requested) {
+        await validateGoogleInspectionRequest(env, session.user.id, { siteUrl, inspectionUrl });
+      }
       const sitemaps = await getGoogleSitemaps(env, session.user.id, siteUrl, {
         beforeGoogleRequest: () => consumeMonthlyQuota(
           env.DB, session.quotaIdentityHash || session.user.id, "sitemap_audits", plan.limits.sitemapAuditsPerMonth,
@@ -568,7 +577,9 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
       });
     } catch (error) {
       const code = error instanceof Error ? error.message : "technical_seo_audit_failed";
-      const status = code === "invalid_sitemap_audit_request" ? 400
+      const status = code === "invalid_sitemap_audit_request" || code === "invalid_inspection_request"
+        || code === "invalid_inspection_url" || code === "invalid_search_console_property"
+        || code === "inspection_url_outside_property" ? 400
         : code === "google_property_not_authorized" ? 403
           : code === "monthly_quota_exceeded" ? 429 : 502;
       return json({ error: code, ...(code === "monthly_quota_exceeded" ? { limit: plan.limits.sitemapAuditsPerMonth } : {}) }, status);
