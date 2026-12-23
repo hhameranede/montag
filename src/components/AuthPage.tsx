@@ -537,7 +537,7 @@ export default function AuthPage() {
                     <div className="integration-breakdowns">
                       <section className="integration-breakdown">
                         <div className="integration-breakdown-heading">
-                          <div><b>Top search queries</b><small>{sortedQueries.length} of {report.searchConsole.queries.length} shown</small></div>
+                          <div><b>Top search queries</b><small>Showing {Math.min(25, sortedQueries.length)} of {sortedQueries.length} filtered rows</small></div>
                           {activePlan.features.csvExport ? <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-queries.csv", sortedQueries)} disabled={!sortedQueries.length}>Export all CSV</button> : <span className="plan-locked-label">Developer feature</span>}
                         </div>
                         <div className="report-table-controls">
@@ -550,7 +550,7 @@ export default function AuthPage() {
                       </section>
                       <section className="integration-breakdown">
                         <div className="integration-breakdown-heading">
-                          <div><b>Top pages</b><small>{sortedPages.length} of {report.searchConsole.pages.length} shown</small></div>
+                          <div><b>Top pages</b><small>Showing {Math.min(25, sortedPages.length)} of {sortedPages.length} filtered rows</small></div>
                           {activePlan.features.csvExport ? <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-pages.csv", sortedPages)} disabled={!sortedPages.length}>Export all CSV</button> : <span className="plan-locked-label">Developer feature</span>}
                         </div>
                         <div className="report-table-controls">
