@@ -77,6 +77,47 @@ function json(data, status = 200) {
   });
 }
 
+async function readJsonBody(request, maxBytes) {
+  const contentLength = request.headers.get("Content-Length");
+  if (contentLength !== null) {
+    const declaredLength = Number(contentLength);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      throw new Error("request_too_large");
+    }
+  }
+
+  if (!request.body) throw new Error("invalid_json");
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error("request_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error("invalid_json");
+  }
+}
+
 async function readConnection(env, userId) {
   return env.DB.prepare(
     `SELECT user_id, access_token_ciphertext, refresh_token_ciphertext, expires_at, scope, connected_at, updated_at
@@ -631,9 +672,13 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
     let body;
     try {
-      body = await request.json();
-    } catch {
-      return json({ error: "invalid_inspection_request" }, 400);
+      body = await readJsonBody(request, 50_000);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "invalid_json";
+      return json(
+        { error: code === "request_too_large" ? "inspection_request_too_large" : "invalid_inspection_request" },
+        code === "request_too_large" ? 413 : 400,
+      );
     }
     if (!plan.features.urlInspection) return json({ error: "feature_not_in_plan", requiredPlan: "developer" }, 403);
     try {
