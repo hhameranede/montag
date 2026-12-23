@@ -12,11 +12,13 @@ OrgaRank is not a browser automation, scraping, or general website-crawling prod
 
 ## Production architecture
 
-- **Website and request entry point:** one Cloudflare Worker (orgarank) serving the Vite-built static assets.
+- **Website and request entry point:** one Cloudflare Worker (orgarank) serving the Vite-built static assets and same-origin API routes.
 - **Frontend:** React 19 + TypeScript 7 + Vite 8.
 - **Worker configuration:** wrangler.jsonc; entry point worker.js; built assets from dist/.
-- **Future API/data layer:** Worker routes, Cloudflare D1 with tenant-aware boundaries, and Queues/Cron for background ingestion.
-- **Secrets:** Cloudflare Worker secrets only. OAuth credentials must never be exposed to the browser.
+- **Data store:** dedicated OrgaRank Cloudflare D1 database, to be provisioned and bound after explicit approval.
+- **Authentication:** server-side Google OpenID Connect; opaque hashed sessions; tenant-aware workspaces.
+- **Background ingestion (later):** Cloudflare Queues and Cron Triggers.
+- **Secrets:** Cloudflare Worker secrets only. OAuth credentials and tokens must never be exposed to the browser.
 
 Cloudflare Pages is not used. Do not create a Pages project for this repository.
 
@@ -26,16 +28,12 @@ Requirements: Node.js 22.12 or newer and npm.
 
 - Install: npm install
 - Frontend dev server: npm run dev
+- Security helper tests: npm test
 - Build and typecheck: npm run check
 - Local Worker after build: npx wrangler dev
-- Deploy (authenticated Wrangler session): npx wrangler deploy
 
 ## Product status
 
-The public site contains an illustrative product dashboard. Its sample values are explicitly marked and are not live Search Console data. Customer accounts, OAuth, Google Search Console ingestion, D1 persistence, and production API functionality are separate milestones and are not yet implemented.
+The public site contains an illustrative product dashboard. Its sample values are explicitly marked and are not live Search Console data. The account/workspace code and first D1 migration are in the current implementation branch. A production D1 database, Google OAuth client/secrets, Search Console connection, data ingestion, and live SEO analytics are not yet configured or deployed.
 
-## Project links
-
-- Website: https://orgarank.tech
-- Repository: https://github.com/hhameranede/montag
-- Canonical project hub: OrgaRank — Organic Search Intelligence in the connected Notion workspace.
+See docs/ACCOUNT_FOUNDATION.md before provisioning the D1 database or Google OAuth client.
