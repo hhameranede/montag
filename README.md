@@ -2,38 +2,45 @@
 
 **Organic Search Intelligence**
 
-OrgaRank is an independent SEO SaaS platform focused on turning a customer's own authorized organic-search data into explainable opportunities and practical next steps.
+OrgaRank is an independent SEO SaaS platform that turns a customer's own authorized Google Search Console and Google Analytics 4 data into explainable search insights and practical next steps.
 
 ## Product direction
 
-The first release focuses on Google Search Console: search performance, query and page analysis, CTR opportunities, changes over time, and evidence-backed recommendations. The product will expand into a broader SEO intelligence workspace over time.
+The first release is focused on first-party search intelligence:
+- Search Console clicks, impressions, CTR, average position, query and page analysis.
+- GA4 sessions, users, engagement and conversions for a selected property.
+- Evidence-backed opportunities with source metrics and date ranges.
 
-OrgaRank is not a browser automation, scraping, or general website-crawling product. Do not present sample values as customer metrics or claim competitor keyword volumes and rankings without a licensed, verified source.
+OrgaRank is not a browser automation, scraping, or general website-crawling product. Sample values in the public landing-page dashboard are illustrative only and must never be presented as customer metrics. Do not claim competitor keyword volumes or rankings without a licensed, verified source.
 
 ## Production architecture
 
-- **Website and request entry point:** one Cloudflare Worker (orgarank) serving the Vite-built static assets and same-origin API routes.
-- **Frontend:** React 19 + TypeScript 7 + Vite 8.
-- **Worker configuration:** wrangler.jsonc; entry point worker.js; built assets from dist/.
-- **Data store:** dedicated OrgaRank Cloudflare D1 database, to be provisioned and bound after explicit approval.
-- **Authentication:** server-side Google OpenID Connect; opaque hashed sessions; tenant-aware workspaces.
-- **Background ingestion (later):** Cloudflare Queues and Cron Triggers.
-- **Secrets:** Cloudflare Worker secrets only. OAuth credentials and tokens must never be exposed to the browser.
-
-Cloudflare Pages is not used. Do not create a Pages project for this repository.
+- **Website and API:** one Cloudflare Worker named `orgarank`, serving Vite-built static assets and same-origin API routes.
+- **Frontend:** React 19 + TypeScript + Vite.
+- **Data store:** Cloudflare D1 database `orgarank-production`.
+- **Authentication:** Google OpenID Connect identity-only consent (`openid email profile`); opaque hashed sessions and per-user workspaces.
+- **Google data connection:** separate, optional OAuth consent for read-only Search Console and Analytics scopes. It is not required to create an OrgaRank account.
+- **Token security:** Google access/refresh tokens are encrypted server-side with AES-256-GCM using `GOOGLE_TOKEN_ENCRYPTION_KEY`; no tokens are exposed to the browser.
+- **Hosting:** Cloudflare Workers with the `ASSETS` binding. Cloudflare Pages is not used.
+- **Background ingestion:** not part of the current first-release implementation.
 
 ## Local development
 
 Requirements: Node.js 22.12 or newer and npm.
 
-- Install: npm install
-- Frontend dev server: npm run dev
-- Security helper tests: npm test
-- Build and typecheck: npm run check
-- Local Worker after build: npx wrangler dev
+```sh
+npm install
+npm test
+npm run check
+npx wrangler dev
+```
 
 ## Product status
 
-The public site contains an illustrative product dashboard. Its sample values are explicitly marked and are not live Search Console data. The account/workspace code and first D1 migration are in the current implementation branch. A production D1 database, Google OAuth client/secrets, Search Console connection, data ingestion, and live SEO analytics are not yet configured or deployed.
+- Production Worker and D1 are provisioned; the current production deployment and OAuth runtime secret inventory are tracked in the canonical OrgaRank Notion project page.
+- Account/workspace authentication and the combined Search Console + GA4 data integration are implemented.
+- The public landing-page dashboard is still an illustrative preview. The authenticated workspace supports Search Console and GA4 summary metrics plus top query/page breakdowns; full reporting, filtering, history, property matching, opportunity workflows, and onboarding polish remain launch work.
+- Google OAuth is currently subject to the Google Cloud consent-screen publishing/verification state. Identity sign-in must remain separate from the optional sensitive analytics scopes.
+- The public OAuth connection must not be described as fully available until an outside-tester account completes the end-to-end consent, property discovery, and report flow.
 
-See docs/ACCOUNT_FOUNDATION.md before provisioning the D1 database or Google OAuth client.
+See `docs/ACCOUNT_FOUNDATION.md` for the authentication and Google data connection design.

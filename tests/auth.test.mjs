@@ -11,6 +11,7 @@ import {
   sha256Hex,
   handleAuthRequest,
 } from "../server/auth.js";
+import { encryptGoogleToken, getGoogleAnalyticsReport } from "../server/google-integration.js";
 
 test("SHA-256 hashes session material deterministically", async () => {
   assert.equal(
@@ -130,4 +131,172 @@ test("OAuth callback rejects a state value not bound to this browser", async () 
   assert.equal(response.status, 302);
   assert.match(response.headers.get("location"), /error=invalid_state/);
   assert.match(response.headers.get("set-cookie"), /__Host-orgarank_oauth_state=;/);
+});
+
+test("Google sign-in requests identity scopes only and does not require token encryption", async () => {
+  const db = {
+    prepare() {
+      return { bind() { return { run: async () => ({ success: true }) }; } };
+    },
+  };
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/google/start"),
+    {
+      DB: db,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+    },
+  );
+  assert.equal(response.status, 302);
+  const authorization = new URL(response.headers.get("location"));
+  assert.equal(authorization.searchParams.get("scope"), "openid email profile");
+  assert.equal(authorization.searchParams.get("prompt"), "select_account");
+  assert.equal(authorization.searchParams.has("access_type"), false);
+  assert.match(response.headers.get("set-cookie"), /__Host-orgarank_oauth_state=/);
+});
+
+test("Google data connection cannot start without an authenticated OrgaRank session", async () => {
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/google/connect/start"),
+    { DB: {} },
+  );
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "unauthorized" });
+});
+
+test("account sign-in setup does not depend on the analytics token encryption key", async () => {
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/me"),
+    {
+      DB: {},
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+    },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { authenticated: false, setupRequired: false });
+});
+
+test("Google data consent is a separate authenticated flow with user-bound state", async () => {
+  const inserted = [];
+  const sessionUser = {
+    id: "user-123",
+    email: "person@example.com",
+    display_name: "Person",
+    avatar_url: null,
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            run: async () => {
+              if (sql.includes("INSERT INTO oauth_login_states")) inserted.push(values);
+              return { success: true };
+            },
+            first: async () => sql.includes("SELECT u.id, u.email") ? sessionUser : null,
+            all: async () => ({ results: [] }),
+          };
+        },
+      };
+    },
+  };
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/google/connect/start", {
+      headers: { Cookie: "__Host-orgarank_session=opaque-token" },
+    }),
+    {
+      DB: db,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+      GOOGLE_TOKEN_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    },
+  );
+  assert.equal(response.status, 302);
+  const authorization = new URL(response.headers.get("location"));
+  assert.equal(
+    authorization.searchParams.get("scope"),
+    "openid email profile https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/analytics.readonly",
+  );
+  assert.equal(authorization.searchParams.get("access_type"), "offline");
+  assert.equal(authorization.searchParams.get("prompt"), "consent select_account");
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0][3], "connect");
+  assert.equal(inserted[0][4], "user-123");
+});
+
+
+test("Google analytics report requests daily, query and page Search Console dimensions", async () => {
+  const encryptionKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+  const accessCiphertext = await encryptGoogleToken("test-access-token", encryptionKey);
+  const connection = {
+    user_id: "user-123",
+    access_token_ciphertext: accessCiphertext,
+    refresh_token_ciphertext: accessCiphertext,
+    expires_at: Date.now() + 60 * 60 * 1000,
+    scope: "webmasters.readonly analytics.readonly",
+    connected_at: "2026-12-23T00:00:00.000Z",
+  };
+  const dimensions = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes("searchAnalytics/query")) {
+      const request = JSON.parse(init.body || "{}");
+      dimensions.push(request.dimensions[0]);
+      const rows = {
+        date: [{ keys: ["20261222"], clicks: 12, impressions: 300, ctr: 0.04, position: 8.5 }],
+        query: [{ keys: ["organic search tools"], clicks: 8, impressions: 120, ctr: 8 / 120, position: 5.2 }],
+        page: [{ keys: ["https://example.com/seo"], clicks: 8, impressions: 120, ctr: 8 / 120, position: 5.2 }],
+      };
+      return Response.json({ rows: rows[request.dimensions[0]] || [] });
+    }
+    if (url.includes("analyticsdata.googleapis.com")) {
+      return Response.json({
+        totals: [{ metricValues: [{ value: "40" }, { value: "35" }, { value: "0.7" }, { value: "3" }] }],
+        rows: [],
+      });
+    }
+    throw new Error("Unexpected Google API URL");
+  };
+
+  const env = {
+    GOOGLE_TOKEN_ENCRYPTION_KEY: encryptionKey,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            return {
+              first: async () => {
+                if (sql.includes("FROM google_oauth_connections")) return connection;
+                if (sql.includes("provider = 'search_console'")) return { external_id: values[1] };
+                if (sql.includes("provider = 'analytics'")) return { external_id: values[1] };
+                return null;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+
+  try {
+    const report = await getGoogleAnalyticsReport(env, "user-123", {
+      siteUrl: "https://example.com/",
+      ga4PropertyId: "123456",
+      startDate: "2026-11-25",
+      endDate: "2026-12-23",
+    });
+    assert.deepEqual(dimensions.sort(), ["date", "page", "query"]);
+    assert.equal(report.searchConsole.queries[0].name, "organic search tools");
+    assert.equal(report.searchConsole.queries[0].clicks, 8);
+    assert.equal(report.searchConsole.pages[0].name, "https://example.com/seo");
+    assert.equal(report.searchConsole.pages[0].impressions, 120);
+    assert.equal(report.analytics.sessions, 40);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

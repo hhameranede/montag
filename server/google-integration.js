@@ -226,11 +226,22 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
   if (!site || !property) throw new Error("google_property_not_authorized");
 
   const accessToken = await getAccessToken(env, userId);
-  const [searchConsole, analytics] = await Promise.all([
-    fetchGoogleJson(`${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`, accessToken, {
+  const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
+  const [searchConsole, queryReport, pageReport, analytics] = await Promise.all([
+    fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ startDate, endDate, dimensions: ["date"], rowLimit: 25000 }),
+    }),
+    fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["query"], rowLimit: 25 }),
+    }),
+    fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: 25 }),
     }),
     fetchGoogleJson(`https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(ga4PropertyId)}:runReport`, accessToken, {
       method: "POST",
@@ -246,6 +257,13 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
   ]);
 
   const searchRows = searchConsole.rows || [];
+  const toSearchBreakdown = (rows) => (rows || []).map((row) => ({
+    name: String(row.keys?.[0] || ""),
+    clicks: Number(row.clicks || 0),
+    impressions: Number(row.impressions || 0),
+    ctr: Number(row.ctr || 0),
+    position: Number(row.position || 0),
+  }));
   const clicks = searchRows.reduce((total, row) => total + Number(row.clicks || 0), 0);
   const impressions = searchRows.reduce((total, row) => total + Number(row.impressions || 0), 0);
   const weightedPosition = searchRows.reduce((total, row) => total + Number(row.position || 0) * Number(row.impressions || 0), 0);
@@ -262,6 +280,8 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       impressions,
       ctr: impressions ? clicks / impressions : 0,
       averagePosition: impressions ? weightedPosition / impressions : 0,
+      queries: toSearchBreakdown(queryReport.rows),
+      pages: toSearchBreakdown(pageReport.rows),
       daily: searchRows.map((row) => ({
         date: row.keys?.[0] || "",
         clicks: Number(row.clicks || 0),

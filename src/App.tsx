@@ -21,6 +21,7 @@ function DashboardPreview() {
           <div className="sidebar-divider" />
           <div className="sidebar-label">SOURCES</div>
           <div className="source-item"><span className="source-g">G</span><span>Search Console</span><span className="source-dot" /></div>
+          <div className="source-item"><span className="source-g">G</span><span>Analytics 4</span><span className="source-dot" /></div>
           <div className="sidebar-bottom"><span className="avatar">OR</span><span><b>Sample workspace</b><small>Illustrative data</small></span></div>
         </aside>
 
@@ -99,7 +100,7 @@ function App() {
             <a href="#method">How it works</a>
             <a href="#principles">Our approach</a>
           </nav>
-          <a className="header-cta" href="/login">Sign in <ArrowIcon /></a>
+          <a className="header-cta" href="/login">Get started <ArrowIcon /></a>
         </div>
       </header>
 
@@ -114,7 +115,7 @@ function App() {
                 <a className="button button-dark" href="#product-preview">Explore the platform <ArrowIcon /></a>
                 <a className="text-link" href="#method">See how it works <span>↘</span></a>
               </div>
-              <div className="hero-proof"><span className="proof-check"><CheckIcon /></span><span>Built around your own Google Search Console data.</span></div>
+              <div className="hero-proof"><span className="proof-check"><CheckIcon /></span><span>Grounded in your own Search Console and Analytics data.</span></div>
             </div>
             <div className="hero-product" id="product-preview">
               <div className="product-orbit orbit-one" />
@@ -195,7 +196,7 @@ function App() {
               <p>OrgaRank is designed to help you move from a connected data source to a clear, reviewable action.</p>
             </div>
             <div className="method-steps">
-              <div className="method-step"><span className="step-number">01</span><div><h3>Connect your property</h3><p>Authorize access to your Google Search Console property. You choose which site to analyse.</p></div><span className="step-state">YOUR DATA</span></div>
+              <div className="method-step"><span className="step-number">01</span><div><h3>Connect your property</h3><p>Connect Google Search Console and Analytics with read-only access. Choose the properties you want to analyse.</p></div><span className="step-state">YOUR DATA</span></div>
               <div className="method-step"><span className="step-number">02</span><div><h3>Read the search picture</h3><p>Organize query and page performance across a clear date range, with data freshness visible.</p></div><span className="step-state">REAL METRICS</span></div>
               <div className="method-step"><span className="step-number">03</span><div><h3>Prioritize what matters</h3><p>Surface changes and opportunities with the evidence and logic needed to evaluate them.</p></div><span className="step-state">CLEAR ACTION</span></div>
             </div>
@@ -222,7 +223,7 @@ function App() {
           <div className="container closing-inner">
             <div className="closing-mark"><Brand compact /></div>
             <div><span className="closing-eyebrow">ORGANIC SEARCH INTELLIGENCE</span><h2>Make your next SEO move <em>count.</em></h2></div>
-            <a className="button button-light" href="/login">Sign in to OrgaRank <ArrowIcon /></a>
+            <a className="button button-light" href="/login">Create your workspace <ArrowIcon /></a>
           </div>
         </section>
       </main>
@@ -231,7 +232,7 @@ function App() {
         <div className="container footer-inner">
           <Brand />
           <span>Independent SEO intelligence, grounded in your data.</span>
-          <div className="footer-meta"><a href="https://orgarank.tech">orgarank.tech</a><span>© {new Date().getFullYear()} OrgaRank</span></div>
+          <div className="footer-meta"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="https://orgarank.tech">orgarank.tech</a><span>© {new Date().getFullYear()} OrgaRank</span></div>
         </div>
       </footer>
     </div>
