@@ -333,10 +333,10 @@ async function completeGoogleLogin(request, env) {
     ).bind(user.id).first();
 
     if (!membership) {
-      const workspaceId = crypto.randomUUID();
+      const workspaceId = `personal-${user.id}`;
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)")
-          .bind(workspaceId, "My workspace", `workspace-${workspaceId}`, nowIso),
+        env.DB.prepare("INSERT OR IGNORE INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)")
+          .bind(workspaceId, "My workspace", workspaceId, nowIso),
         env.DB.prepare(
           "INSERT OR IGNORE INTO workspace_memberships (id, workspace_id, user_id, role, created_at) VALUES (?, ?, ?, 'owner', ?)",
         ).bind(crypto.randomUUID(), workspaceId, user.id, nowIso),
