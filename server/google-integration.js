@@ -483,11 +483,13 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     if (!plan.features.bulkUrlInspection) return json({ error: "feature_not_in_plan", requiredPlan: "pro" }, 403);
     let body;
     try {
-      body = await request.json();
+      const rawBody = await request.text();
+      if (rawBody.length > 50_000) return json({ error: "bulk_inspection_request_too_large" }, 413);
+      body = JSON.parse(rawBody);
     } catch {
       return json({ error: "invalid_bulk_inspection_request" }, 400);
     }
-    const siteUrl = body && typeof body.siteUrl === "string" ? body.siteUrl : "";
+    const siteUrl = body && typeof body.siteUrl === "string" && body.siteUrl.length <= 2048 ? body.siteUrl : "";
     const requested = body && Array.isArray(body.inspectionUrls) ? [...new Set(body.inspectionUrls)] : [];
     if (!siteUrl || requested.length < 1 || requested.length > 20
       || requested.some((item) => typeof item !== "string" || !item || item.length > 2048)) {
