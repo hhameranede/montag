@@ -97,10 +97,12 @@ function json(data, status = 200, headers = {}) {
 function redirectToLogin(request, error, clearState = false) {
   const target = new URL("/login", request.url);
   if (error) target.searchParams.set("error", error);
-  const response = Response.redirect(target.toString(), 302);
-  response.headers.set("Cache-Control", "no-store");
-  if (clearState) response.headers.append("Set-Cookie", clearOAuthStateCookie());
-  return response;
+  const headers = new Headers({
+    Location: target.toString(),
+    "Cache-Control": "no-store",
+  });
+  if (clearState) headers.append("Set-Cookie", clearOAuthStateCookie());
+  return new Response(null, { status: 302, headers });
 }
 
 async function readSession(request, env) {
@@ -247,10 +249,12 @@ async function beginGoogleLogin(request, env) {
     prompt: "select_account",
   }).toString();
 
-  const response = Response.redirect(authorizationUrl.toString(), 302);
-  response.headers.set("Cache-Control", "no-store");
-  response.headers.append("Set-Cookie", createOAuthStateCookie(state));
-  return response;
+  const headers = new Headers({
+    Location: authorizationUrl.toString(),
+    "Cache-Control": "no-store",
+  });
+  headers.append("Set-Cookie", createOAuthStateCookie(state));
+  return new Response(null, { status: 302, headers });
 }
 
 async function completeGoogleLogin(request, env) {
