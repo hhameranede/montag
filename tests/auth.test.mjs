@@ -241,12 +241,14 @@ test("Google analytics report requests daily, query, page and query-page Search 
     connected_at: "2026-12-23T00:00:00.000Z",
   };
   const dimensions = [];
+  const pageRequests = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     if (url.includes("searchAnalytics/query")) {
       const request = JSON.parse(init.body || "{}");
       dimensions.push(request.dimensions.join("+"));
+      if (request.dimensions[0] === "page") pageRequests.push({ startDate: request.startDate, endDate: request.endDate, rowLimit: request.rowLimit });
       const rows = {
         date: [{ keys: ["20261222"], clicks: 12, impressions: 300, ctr: 0.04, position: 8.5 }],
         query: [{ keys: ["organic search tools"], clicks: 8, impressions: 120, ctr: 8 / 120, position: 5.2 }],
@@ -256,6 +258,9 @@ test("Google analytics report requests daily, query, page and query-page Search 
           { keys: ["organic search tools", "https://example.com/tools"], clicks: 3, impressions: 50, position: 7 },
         ],
       };
+      if (request.dimensions[0] === "page" && request.startDate === "2026-10-27") {
+        return Response.json({ rows: [{ keys: ["https://example.com/seo"], clicks: 30, impressions: 300, ctr: 0.1, position: 8 }] });
+      }
       return Response.json({ rows: rows[request.dimensions.join("+")] || [] });
     }
     if (url.includes("analyticsdata.googleapis.com")) {
@@ -294,7 +299,8 @@ test("Google analytics report requests daily, query, page and query-page Search 
       startDate: "2026-11-25",
       endDate: "2026-12-23",
     });
-    assert.deepEqual(dimensions.sort(), ["date", "page", "query", "query+page"]);
+    assert.deepEqual(dimensions.sort(), ["date", "page", "page", "query", "query+page"]);
+    assert.deepEqual(pageRequests.find((item) => item.startDate === "2026-10-27"), { startDate: "2026-10-27", endDate: "2026-11-24", rowLimit: 25000 });
     assert.equal(report.searchConsole.queries[0].name, "organic search tools");
     assert.equal(report.searchConsole.queries[0].clicks, 8);
     assert.equal(report.searchConsole.pages[0].name, "https://example.com/seo");
@@ -303,6 +309,9 @@ test("Google analytics report requests daily, query, page and query-page Search 
     assert.equal(report.cannibalization.length, 1);
     assert.equal(report.cannibalization[0].query, "organic search tools");
     assert.equal(report.cannibalization[0].pageCount, 2);
+    assert.equal(report.contentDecay.findings.length, 1);
+    assert.equal(report.contentDecay.findings[0].previous.impressions, 300);
+    assert.equal(report.contentDecay.findings[0].current.impressions, 120);
   } finally {
     globalThis.fetch = originalFetch;
   }
