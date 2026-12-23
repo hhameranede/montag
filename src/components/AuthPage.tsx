@@ -148,9 +148,6 @@ export default function AuthPage() {
     google_denied: "Google data connection was cancelled.",
     google_account_mismatch: "Connect the same Google account you use to sign in to OrgaRank.",
     google_connect_failed: "Google data connection could not be completed. Please try again.",
-    google_required_scopes_missing: "Please approve the requested read-only Search Console and Analytics access.",
-    google_refresh_token_missing: "Google did not provide offline access. Please try connecting again.",
-    invalid_state: "This connection link expired or was already used. Please try again.",
   };
   const workspace = auth?.workspaces?.[0];
 
