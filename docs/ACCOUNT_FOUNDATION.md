@@ -6,7 +6,7 @@ This change introduces the first server-side account and workspace foundation. I
 
 - Google OpenID Connect is used for account identity only: openid, email, profile.
 - Google Search Console access is a separate, later consent step. Do not request the Search Console scope during sign-in.
-- The OAuth authorization-code flow uses state, nonce, PKCE (S256), a one-time state record, and server-side ID-token signature/claim verification against Google's JWKS.
+- The OAuth authorization-code flow uses state bound to a short-lived HttpOnly browser cookie, nonce, PKCE (S256), a one-time state record, and server-side ID-token signature/claim verification against Google's JWKS.
 - The stable Google sub claim is the identity key; email is a mutable profile attribute.
 - Session tokens are opaque, stored only as SHA-256 hashes, and delivered in a __Host- Secure, HttpOnly, SameSite=Lax cookie.
 - First sign-in creates one personal workspace and an owner membership.
