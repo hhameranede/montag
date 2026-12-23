@@ -1,0 +1,55 @@
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Frame-Options": "DENY",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+};
+
+function withHeaders(response, extra = {}) {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
+  for (const [key, value] of Object.entries(extra)) headers.set(key, value);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/healthz") {
+      return Response.json(
+        { service: "orgarank", status: "ok", runtime: "cloudflare-workers" },
+        { headers: SECURITY_HEADERS },
+      );
+    }
+
+    if (url.pathname.startsWith("/api/")) {
+      return Response.json(
+        { error: "not_implemented", message: "OrgaRank API is not available yet." },
+        { status: 404, headers: SECURITY_HEADERS },
+      );
+    }
+
+    if (!env.ASSETS) {
+      return new Response("OrgaRank assets binding is not configured.", {
+        status: 503,
+        headers: SECURITY_HEADERS,
+      });
+    }
+
+    const response = await env.ASSETS.fetch(request);
+    const isHashedAsset = url.pathname.startsWith("/assets/");
+    const cacheControl = isHashedAsset
+      ? "public, max-age=31536000, immutable"
+      : url.pathname === "/" || url.pathname.endsWith(".html")
+        ? "no-cache"
+        : "public, max-age=3600";
+
+    return withHeaders(response, { "Cache-Control": cacheControl });
+  },
+};
