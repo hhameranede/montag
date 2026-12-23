@@ -30,6 +30,7 @@ export default {
       env.DB.prepare("DELETE FROM plan_usage WHERE retention_expires_at IS NOT NULL AND retention_expires_at <= ?").bind(now),
       env.DB.prepare("DELETE FROM plan_usage WHERE retention_expires_at IS NULL AND period_start < date('now', '-24 months')"),
       env.DB.prepare("DELETE FROM oauth_login_states WHERE expires_at <= ?").bind(nowMs),
+      env.DB.prepare("DELETE FROM oauth_start_rate_limits WHERE window_start <= ?").bind(nowMs - 24 * 60 * 60 * 1000),
     ]);
   },
 

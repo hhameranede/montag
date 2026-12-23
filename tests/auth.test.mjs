@@ -135,12 +135,21 @@ test("OAuth callback rejects a state value not bound to this browser", async () 
 
 test("Google sign-in requests identity scopes only and does not require token encryption", async () => {
   const db = {
-    prepare() {
-      return { bind() { return { run: async () => ({ success: true }) }; } };
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => sql.includes("oauth_start_rate_limits") ? { request_count: 1 } : null,
+            run: async () => ({ success: true }),
+          };
+        },
+      };
     },
   };
   const response = await handleAuthRequest(
-    new Request("https://orgarank.tech/api/auth/google/start"),
+    new Request("https://orgarank.tech/api/auth/google/start", {
+      headers: { "CF-Connecting-IP": "192.0.2.10" },
+    }),
     {
       DB: db,
       GOOGLE_CLIENT_ID: "client-id",
@@ -196,7 +205,7 @@ test("Google data consent is a separate authenticated flow with user-bound state
               if (sql.includes("INSERT INTO oauth_login_states")) inserted.push(values);
               return { success: true };
             },
-            first: async () => sql.includes("SELECT u.id, u.email") ? sessionUser : null,
+            first: async () => sql.includes("oauth_start_rate_limits") ? { request_count: 1 } : sql.includes("SELECT u.id, u.email") ? sessionUser : null,
             all: async () => ({ results: [] }),
           };
         },
@@ -205,7 +214,7 @@ test("Google data consent is a separate authenticated flow with user-bound state
   };
   const response = await handleAuthRequest(
     new Request("https://orgarank.tech/api/google/connect/start", {
-      headers: { Cookie: "__Host-orgarank_session=opaque-token" },
+      headers: { Cookie: "__Host-orgarank_session=opaque-token", "CF-Connecting-IP": "192.0.2.13" },
     }),
     {
       DB: db,
@@ -329,4 +338,70 @@ test("Google analytics report requests daily, query, page and query-page Search 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("Google OAuth start is rate-limited per client IP before creating state", async () => {
+  let stateWrites = 0;
+  let rateLimitSql = "";
+  let rateLimitValues = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          if (sql.includes("oauth_start_rate_limits")) {
+            rateLimitSql = sql;
+            rateLimitValues = values;
+          }
+          return {
+            first: async () => sql.includes("oauth_start_rate_limits") ? null : null,
+            run: async () => { if (sql.includes("oauth_login_states")) stateWrites += 1; return { success: true }; },
+          };
+        },
+      };
+    },
+  };
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/google/start", {
+      headers: { "CF-Connecting-IP": "192.0.2.11" },
+    }),
+    {
+      DB: db,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+    },
+  );
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.ok(Number(response.headers.get("retry-after")) > 0);
+  assert.deepEqual(await response.json(), {
+    error: "rate_limited",
+    message: "Too many Google sign-in attempts. Please try again later.",
+  });
+  assert.match(rateLimitSql, /request_count < \\?/);
+  assert.equal(rateLimitValues.length, 3);
+  assert.equal(rateLimitValues[2], 20, "the SQL guard must use the configured per-window limit");
+  assert.equal(stateWrites, 0, "blocked attempts must not create OAuth state rows");
+});
+
+test("Google OAuth start fails closed when the rate-limit store is unavailable", async () => {
+  const db = {
+    prepare() {
+      return { bind() { return { first: async () => { throw new Error("D1 unavailable"); } }; } };
+    },
+  };
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/google/start", {
+      headers: { "CF-Connecting-IP": "192.0.2.12" },
+    }),
+    {
+      DB: db,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+    },
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "oauth_rate_limit_unavailable" });
 });
