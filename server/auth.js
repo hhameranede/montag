@@ -1,5 +1,6 @@
 import { handleGoogleIntegrationRequest, saveGoogleOAuthConnection } from "./google-integration.js";
 import { ensureFreeGrantClaim } from "./account-deletion.js";
+import { getPlanEntitlements } from "./plan-entitlements.js";
 
 const SESSION_COOKIE = "__Host-orgarank_session";
 const OAUTH_STATE_COOKIE = "__Host-orgarank_oauth_state";
@@ -124,7 +125,7 @@ async function readSession(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Date.now();
   const session = await env.DB.prepare(
-    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.google_sub
+    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.google_sub, u.plan
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?
@@ -155,6 +156,7 @@ async function readSession(request, env) {
       name: session.display_name,
       picture: session.avatar_url,
       freeGrantEligible: grantEligibility.freeGrantEligible,
+      plan: getPlanEntitlements(session.plan),
     },
     workspaces: membershipResult.results || [],
   };
