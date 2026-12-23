@@ -36,3 +36,11 @@ jobs:
 
       - name: Validate Cloudflare Worker bundle
         run: npx --yes wrangler@4 deploy --dry-run --outdir .wrangler/deploy
+
+      - name: Upload production assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: orgarank-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
