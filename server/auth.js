@@ -363,8 +363,15 @@ async function completeGoogleLogin(request, env) {
     headers.append("Set-Cookie", createSessionCookie(sessionToken));
     headers.append("Set-Cookie", clearOAuthStateCookie());
     return new Response(null, { status: 302, headers });
-  } catch {
-    return redirectToLogin(request, "authentication_failed", true);
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "authentication_failed";
+    const safeCodes = new Set([
+      "google_required_scopes_missing",
+      "google_refresh_token_missing",
+      "google_token_encryption_not_configured",
+      "invalid_google_token_encryption_key",
+    ]);
+    return redirectToLogin(request, safeCodes.has(code) ? code : "authentication_failed", true);
   }
 }
 
