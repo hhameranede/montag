@@ -99,7 +99,7 @@ function App() {
             <a href="#method">How it works</a>
             <a href="#principles">Our approach</a>
           </nav>
-          <a className="header-cta" href="/login">Sign in <ArrowIcon /></a>
+          <a className="header-cta" href="/login">Get started <ArrowIcon /></a>
         </div>
       </header>
 
@@ -222,7 +222,7 @@ function App() {
           <div className="container closing-inner">
             <div className="closing-mark"><Brand compact /></div>
             <div><span className="closing-eyebrow">ORGANIC SEARCH INTELLIGENCE</span><h2>Make your next SEO move <em>count.</em></h2></div>
-            <a className="button button-light" href="/login">Sign in to OrgaRank <ArrowIcon /></a>
+            <a className="button button-light" href="/login">Create your workspace <ArrowIcon /></a>
           </div>
         </section>
       </main>
@@ -231,7 +231,7 @@ function App() {
         <div className="container footer-inner">
           <Brand />
           <span>Independent SEO intelligence, grounded in your data.</span>
-          <div className="footer-meta"><a href="https://orgarank.tech">orgarank.tech</a><span>© {new Date().getFullYear()} OrgaRank</span></div>
+          <div className="footer-meta"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="https://orgarank.tech">orgarank.tech</a><span>© {new Date().getFullYear()} OrgaRank</span></div>
         </div>
       </footer>
     </div>
