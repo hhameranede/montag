@@ -21,6 +21,7 @@ function DashboardPreview() {
           <div className="sidebar-divider" />
           <div className="sidebar-label">SOURCES</div>
           <div className="source-item"><span className="source-g">G</span><span>Search Console</span><span className="source-dot" /></div>
+          <div className="source-item"><span className="source-g">G</span><span>Analytics 4</span><span className="source-dot" /></div>
           <div className="sidebar-bottom"><span className="avatar">OR</span><span><b>Sample workspace</b><small>Illustrative data</small></span></div>
         </aside>
 
@@ -114,7 +115,7 @@ function App() {
                 <a className="button button-dark" href="#product-preview">Explore the platform <ArrowIcon /></a>
                 <a className="text-link" href="#method">See how it works <span>↘</span></a>
               </div>
-              <div className="hero-proof"><span className="proof-check"><CheckIcon /></span><span>Built around your own Google Search Console data.</span></div>
+              <div className="hero-proof"><span className="proof-check"><CheckIcon /></span><span>Grounded in your own Search Console and Analytics data.</span></div>
             </div>
             <div className="hero-product" id="product-preview">
               <div className="product-orbit orbit-one" />
@@ -195,7 +196,7 @@ function App() {
               <p>OrgaRank is designed to help you move from a connected data source to a clear, reviewable action.</p>
             </div>
             <div className="method-steps">
-              <div className="method-step"><span className="step-number">01</span><div><h3>Connect your property</h3><p>Authorize access to your Google Search Console property. You choose which site to analyse.</p></div><span className="step-state">YOUR DATA</span></div>
+              <div className="method-step"><span className="step-number">01</span><div><h3>Connect your property</h3><p>Connect Google Search Console and Analytics with read-only access. Choose the properties you want to analyse.</p></div><span className="step-state">YOUR DATA</span></div>
               <div className="method-step"><span className="step-number">02</span><div><h3>Read the search picture</h3><p>Organize query and page performance across a clear date range, with data freshness visible.</p></div><span className="step-state">REAL METRICS</span></div>
               <div className="method-step"><span className="step-number">03</span><div><h3>Prioritize what matters</h3><p>Surface changes and opportunities with the evidence and logic needed to evaluate them.</p></div><span className="step-state">CLEAR ACTION</span></div>
             </div>
