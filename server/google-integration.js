@@ -2,6 +2,8 @@ import { generateSeoOpportunities } from "./seo-opportunities.js";
 import { detectKeywordCannibalization } from "./keyword-cannibalization.js";
 import { detectSearchPerformanceDeclines } from "./search-performance-decline.js";
 import { detectSearchQueryDeclines } from "./search-query-decline.js";
+import { classifySearchIntent } from "./search-intent.js";
+import { consumeMonthlyQuota, getPlanEntitlements, readMonthlyQuota } from "./plan-entitlements.js";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
@@ -218,7 +220,7 @@ export async function discoverGoogleProperties(env, userId) {
   return { searchConsoleProperties, analyticsProperties, discoveredAt: now };
 }
 
-export async function inspectGoogleUrl(env, userId, params = {}) {
+export async function inspectGoogleUrl(env, userId, params = {}, options = {}) {
   const { siteUrl, inspectionUrl } = params && typeof params === "object" ? params : {};
   if (typeof siteUrl !== "string" || !siteUrl || typeof inspectionUrl !== "string" || inspectionUrl.length > 2048) {
     throw new Error("invalid_inspection_request");
@@ -260,6 +262,7 @@ export async function inspectGoogleUrl(env, userId, params = {}) {
     }
   }
 
+  await options.beforeGoogleRequest?.();
   const accessToken = await getAccessToken(env, userId);
   const payload = await fetchGoogleJson("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", accessToken, {
     method: "POST",
@@ -285,7 +288,7 @@ export async function inspectGoogleUrl(env, userId, params = {}) {
   };
 }
 
-export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate }) {
+export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate, plan = "free", beforeGoogleRequest = null }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
     throw new Error("invalid_report_date_range");
   }
@@ -297,9 +300,12 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
   ]);
   if (!site || !property) throw new Error("google_property_not_authorized");
 
-  const accessToken = await getAccessToken(env, userId);
-  const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
+  const entitlements = getPlanEntitlements(plan);
   const periodDays = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000) + 1;
+  if (periodDays > entitlements.maxReportDays) throw new Error("plan_report_range_exceeded");
+  const accessToken = await getAccessToken(env, userId);
+  const usage = await beforeGoogleRequest?.();
+  const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
   const previousEnd = new Date(Date.parse(`${startDate}T00:00:00Z`) - 86_400_000);
   const previousStart = new Date(previousEnd);
   previousStart.setUTCDate(previousStart.getUTCDate() - periodDays + 1);
@@ -307,7 +313,8 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     startDate: previousStart.toISOString().slice(0, 10),
     endDate: previousEnd.toISOString().slice(0, 10),
   };
-  const [searchConsole, queryReport, previousQueryReport, pageReport, previousPageReport, queryPageReport, analytics] = await Promise.all([
+  const emptyReport = { rows: [] };
+  const [searchConsole, queryReport, previousQueryReport, pageReport, previousPageReport, queryPageReport, analytics, countryReport, deviceReport] = await Promise.all([
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -316,28 +323,28 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ startDate, endDate, dimensions: ["query"], rowLimit: 25 }),
+      body: JSON.stringify({ startDate, endDate, dimensions: ["query"], rowLimit: entitlements.limits.queryRows }),
     }),
+    entitlements.features.queryDecay ? fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...previousRange, dimensions: ["query"], rowLimit: entitlements.limits.queryRows }),
+    }) : Promise.resolve(emptyReport),
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...previousRange, dimensions: ["query"], rowLimit: 25 }),
+      body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: entitlements.limits.pageRows }),
     }),
-    fetchGoogleJson(searchEndpoint, accessToken, {
+    entitlements.features.contentDecay ? fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: 25000 }),
-    }),
-    fetchGoogleJson(searchEndpoint, accessToken, {
+      body: JSON.stringify({ ...previousRange, dimensions: ["page"], rowLimit: entitlements.limits.pageRows }),
+    }) : Promise.resolve(emptyReport),
+    entitlements.features.keywordCannibalization ? fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...previousRange, dimensions: ["page"], rowLimit: 25000 }),
-    }),
-    fetchGoogleJson(searchEndpoint, accessToken, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ startDate, endDate, dimensions: ["query", "page"], rowLimit: 25000 }),
-    }),
+      body: JSON.stringify({ startDate, endDate, dimensions: ["query", "page"], rowLimit: entitlements.limits.queryPageRows }),
+    }) : Promise.resolve(emptyReport),
     fetchGoogleJson(`https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(ga4PropertyId)}:runReport`, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -349,6 +356,16 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
         metricAggregations: ["TOTAL"],
       }),
     }),
+    entitlements.features.countryDeviceBreakdown ? fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["country"], rowLimit: 250 }),
+    }) : Promise.resolve(emptyReport),
+    entitlements.features.countryDeviceBreakdown ? fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["device"], rowLimit: 10 }),
+    }) : Promise.resolve(emptyReport),
   ]);
 
   const searchRows = searchConsole.rows || [];
@@ -376,7 +393,9 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       ctr: impressions ? clicks / impressions : 0,
       averagePosition: impressions ? weightedPosition / impressions : 0,
       queries: toSearchBreakdown(queryReport.rows),
-      pages: toSearchBreakdown(pageReport.rows).slice(0, 25),
+      pages: toSearchBreakdown(pageReport.rows),
+      countryBreakdown: (countryReport.rows || []).map((row) => ({ name: row.keys?.[0] || "", clicks: Number(row.clicks || 0), impressions: Number(row.impressions || 0), ctr: Number(row.ctr || 0), position: Number(row.position || 0) })),
+      deviceBreakdown: (deviceReport.rows || []).map((row) => ({ name: row.keys?.[0] || "", clicks: Number(row.clicks || 0), impressions: Number(row.impressions || 0), ctr: Number(row.ctr || 0), position: Number(row.position || 0) })),
       daily: searchRows.map((row) => ({
         date: row.keys?.[0] || "",
         clicks: Number(row.clicks || 0),
@@ -398,22 +417,26 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
         conversions: Number(row.metricValues?.[3]?.value || 0),
       })),
     },
+    plan: entitlements,
+    usage: { reports: usage || null },
     opportunities: generateSeoOpportunities({
       queries: toSearchBreakdown(queryReport.rows),
       pages: toSearchBreakdown(pageReport.rows),
       overallCtr: impressions ? clicks / impressions : 0,
     }),
-    cannibalization: detectKeywordCannibalization(queryPageReport.rows),
+    cannibalization: entitlements.features.keywordCannibalization ? detectKeywordCannibalization(queryPageReport.rows) : [],
     contentDecay: {
       previousRange,
-      findings: detectSearchPerformanceDeclines(pageReport.rows, previousPageReport.rows),
+      findings: entitlements.features.contentDecay ? detectSearchPerformanceDeclines(pageReport.rows, previousPageReport.rows) : [],
       coverageNote: "Only URLs present in both returned Search Console page datasets are compared; this is not a complete site-wide audit.",
     },
     queryDecay: {
       previousRange,
-      findings: detectSearchQueryDeclines(queryReport.rows, previousQueryReport.rows),
+      findings: entitlements.features.queryDecay ? detectSearchQueryDeclines(queryReport.rows, previousQueryReport.rows) : [],
       coverageNote: "Only queries present in both bounded top-query datasets are compared; this is not a complete query inventory.",
     },
+    intentGroups: entitlements.features.searchIntent ? classifySearchIntent(toSearchBreakdown(queryReport.rows)) : [],
+  };
   };
 }
 
