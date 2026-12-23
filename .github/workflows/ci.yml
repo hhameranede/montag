@@ -46,12 +46,15 @@ jobs:
           db.execute("PRAGMA foreign_keys = ON")
           for migration in sorted(Path("migrations").glob("*.sql")):
               db.executescript(migration.read_text())
-          expected = {"users", "workspaces", "workspace_memberships", "sessions", "oauth_login_states", "google_oauth_connections", "google_properties", "free_grant_claims"}
+          expected = {"users", "workspaces", "workspace_memberships", "sessions", "oauth_login_states", "google_oauth_connections", "google_properties", "free_grant_claims", "plan_usage"}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
           assert expected.issubset(actual), f"Missing tables: {expected - actual}"
+          user_columns = {row[1]: row for row in db.execute("PRAGMA table_info(users)")}
+          assert "plan" in user_columns, "Missing users.plan entitlement column"
+          assert user_columns["plan"][4] == "'free'", f"Unexpected users.plan default: {user_columns['plan'][4]}"
           violations = db.execute("PRAGMA foreign_key_check").fetchall()
           assert not violations, f"Foreign-key violations: {violations}"
-          print(f"SQLite schema validation passed: {len(expected)} tables; no FK violations.")
+          print(f"SQLite schema validation passed: {len(expected)} tables, users.plan defaults to Free; no FK violations.")
           PY
 
       - name: Validate Cloudflare Worker bundle
