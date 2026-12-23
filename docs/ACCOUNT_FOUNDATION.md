@@ -35,7 +35,7 @@ This change introduces the first server-side account and workspace foundation. I
 ## Not yet implemented
 
 - Email/password signup, password reset, email verification, and account recovery.
-- Query/page-level reporting, historical data ingestion, property-to-site matching, and a complete customer-facing analytics dashboard.
+- Advanced query/page reporting, filters and pagination, historical data ingestion, property-to-site matching, opportunity workflows, and a complete customer-facing analytics dashboard.
 - Workspace switching/invitations, billing, and account deletion.
 
 
