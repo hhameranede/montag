@@ -44,24 +44,23 @@ export async function getGoogleSubjectHash(googleSub) {
 
 export async function ensureFreeGrantClaim(env, googleSub, nowIso = new Date().toISOString()) {
   const hash = await getGoogleSubjectHash(googleSub);
-  const now = Date.now();
   const nowIsoValue = nowIso;
   await env.DB.prepare(
     `UPDATE free_grant_claims
-        SET first_seen_at = ?, free_grant_claimed_at = ?, account_deleted_at = NULL, retention_expires_at = NULL
+        SET first_seen_at = ?, free_grant_claimed_at = NULL, account_deleted_at = NULL, retention_expires_at = NULL
       WHERE google_sub_hash = ? AND retention_expires_at IS NOT NULL AND retention_expires_at <= ?`,
   ).bind(nowIsoValue, nowIsoValue, hash, nowIsoValue).run();
 
   await env.DB.prepare(
     `INSERT OR IGNORE INTO free_grant_claims
        (google_sub_hash, first_seen_at, free_grant_claimed_at, account_deleted_at, retention_expires_at)
-     VALUES (?, ?, ?, NULL, NULL)`,
+     VALUES (?, ?, NULL, NULL, NULL)`,
   ).bind(hash, nowIsoValue, nowIsoValue).run();
 
   const claim = await env.DB.prepare(
-    "SELECT account_deleted_at, retention_expires_at FROM free_grant_claims WHERE google_sub_hash = ? LIMIT 1",
+    "SELECT free_grant_claimed_at, account_deleted_at, retention_expires_at FROM free_grant_claims WHERE google_sub_hash = ? LIMIT 1",
   ).bind(hash).first();
-  return { googleSubHash: hash, freeGrantEligible: !claim?.account_deleted_at };
+  return { googleSubHash: hash, freeGrantEligible: !claim?.account_deleted_at && !claim?.free_grant_claimed_at };
 }
 
 export async function handleAccountDeletionRequest(request, env) {
@@ -83,8 +82,13 @@ export async function handleAccountDeletionRequest(request, env) {
   ).bind(tokenHash, Date.now()).first();
   if (!user) return json({ error: "unauthorized" }, 401);
 
+  const contentType = request.headers.get("Content-Type") || "";
+  if (!contentType.toLowerCase().includes("application/json")) return json({ error: "unsupported_media_type" }, 415);
+  let rawBody;
+  try { rawBody = await request.text(); } catch { return json({ error: "invalid_request" }, 400); }
+  if (rawBody.length > 1024) return json({ error: "request_too_large" }, 413);
   let body;
-  try { body = await request.json(); } catch { return json({ error: "invalid_request" }, 400); }
+  try { body = JSON.parse(rawBody); } catch { return json({ error: "invalid_request" }, 400); }
   if (body?.confirmation !== "DELETE") return json({ error: "confirmation_required" }, 400);
 
   const untransferableWorkspace = await env.DB.prepare(
@@ -116,6 +120,7 @@ export async function handleAccountDeletionRequest(request, env) {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ token: refreshToken }),
+        signal: AbortSignal.timeout(5000),
       });
     } catch {
       // Local data deletion proceeds even if Google's revocation endpoint is unavailable.
@@ -131,11 +136,11 @@ export async function handleAccountDeletionRequest(request, env) {
     env.DB.prepare(
       `INSERT INTO free_grant_claims
          (google_sub_hash, first_seen_at, free_grant_claimed_at, account_deleted_at, retention_expires_at)
-       VALUES (?, ?, ?, ?, ?)
+       VALUES (?, ?, NULL, ?, ?)
        ON CONFLICT(google_sub_hash) DO UPDATE SET
          account_deleted_at = excluded.account_deleted_at,
          retention_expires_at = excluded.retention_expires_at`,
-    ).bind(googleSubHash, nowIso, nowIso, nowIso, expiresAt),
+    ).bind(googleSubHash, nowIso, nowIso, expiresAt),
     env.DB.prepare(
       `DELETE FROM workspaces
         WHERE id IN (SELECT workspace_id FROM workspace_memberships WHERE user_id = ?)
