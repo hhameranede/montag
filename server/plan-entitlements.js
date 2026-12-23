@@ -92,19 +92,19 @@ export function utcNextMonth(value = new Date()) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)).toISOString();
 }
 
-export async function consumeMonthlyQuota(db, userId, feature, limit, now = new Date()) {
+export async function consumeMonthlyQuota(db, subjectHash, feature, limit, now = new Date()) {
   if (!Number.isInteger(limit) || limit < 1) throw new Error("feature_not_in_plan");
   const timestamp = (now instanceof Date ? now : new Date(now)).toISOString();
   const periodStart = utcMonthStart(timestamp);
   const row = await db.prepare(
-    `INSERT INTO plan_usage (user_id, feature, period_start, usage_count, updated_at)
-     VALUES (?, ?, ?, 1, ?)
+    `INSERT INTO plan_usage (subject_hash, feature, period_start, usage_count, updated_at, retention_expires_at)
+     VALUES (?, ?, ?, 1, ?, NULL)
      ON CONFLICT(user_id, feature, period_start) DO UPDATE SET
        usage_count = plan_usage.usage_count + 1,
        updated_at = excluded.updated_at
      WHERE plan_usage.usage_count < ?
      RETURNING usage_count`,
-  ).bind(userId, feature, periodStart, timestamp, limit).first();
+  ).bind(subjectHash, feature, periodStart, timestamp, limit).first();
   if (!row) throw new Error("monthly_quota_exceeded");
   return {
     used: Number(row.usage_count),
@@ -115,12 +115,12 @@ export async function consumeMonthlyQuota(db, userId, feature, limit, now = new 
   };
 }
 
-export async function readMonthlyQuota(db, userId, feature, limit, now = new Date()) {
+export async function readMonthlyQuota(db, subjectHash, feature, limit, now = new Date()) {
   const timestamp = (now instanceof Date ? now : new Date(now)).toISOString();
   const periodStart = utcMonthStart(timestamp);
   const row = await db.prepare(
-    "SELECT usage_count FROM plan_usage WHERE user_id = ? AND feature = ? AND period_start = ? LIMIT 1",
-  ).bind(userId, feature, periodStart).first();
+    "SELECT usage_count FROM plan_usage WHERE subject_hash = ? AND feature = ? AND period_start = ? LIMIT 1",
+  ).bind(subjectHash, feature, periodStart).first();
   const used = Number(row?.usage_count || 0);
   return {
     used,
