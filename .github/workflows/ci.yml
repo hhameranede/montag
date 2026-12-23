@@ -56,7 +56,7 @@ jobs:
           violations = db.execute("PRAGMA foreign_key_check").fetchall()
           assert not violations, f"Foreign-key violations: {violations}"
           assert db.execute("PRAGMA index_list(oauth_start_rate_limits)").fetchall(), "Missing OAuth rate-limit cleanup index"
-print(f"SQLite schema validation passed: {len(expected)} required tables, users.plan defaults to Free; no FK violations.")
+          print(f"SQLite schema validation passed: {len(expected)} required tables, users.plan defaults to Free; no FK violations.")
           PY
 
       - name: Validate Cloudflare Worker bundle
