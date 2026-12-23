@@ -21,6 +21,13 @@ function withHeaders(response, extra = {}) {
 }
 
 export default {
+  async scheduled(_controller, env) {
+    if (!env.DB) return;
+    await env.DB.prepare(
+      "DELETE FROM free_grant_claims WHERE retention_expires_at IS NOT NULL AND retention_expires_at <= ?",
+    ).bind(new Date().toISOString()).run();
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
 
