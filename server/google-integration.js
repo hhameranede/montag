@@ -478,6 +478,45 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     }
   }
 
+  if (url.pathname === "/api/google/inspect-urls" && request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
+    if (!plan.features.bulkUrlInspection) return json({ error: "feature_not_in_plan", requiredPlan: "pro" }, 403);
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "invalid_bulk_inspection_request" }, 400);
+    }
+    const siteUrl = body && typeof body.siteUrl === "string" ? body.siteUrl : "";
+    const requested = body && Array.isArray(body.inspectionUrls) ? [...new Set(body.inspectionUrls)] : [];
+    if (!siteUrl || requested.length < 1 || requested.length > 20
+      || requested.some((item) => typeof item !== "string" || !item || item.length > 2048)) {
+      return json({ error: "invalid_bulk_inspection_request", maxBatchSize: 20 }, 400);
+    }
+
+    const results = [];
+    for (let index = 0; index < requested.length; index += 1) {
+      const inspectionUrl = requested[index];
+      try {
+        const result = await inspectGoogleUrl(env, session.user.id, { siteUrl, inspectionUrl }, {
+          beforeGoogleRequest: () => consumeMonthlyQuota(env.DB, session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
+        });
+        results.push({ inspectionUrl, success: true, result });
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "google_url_inspection_failed";
+        results.push({ inspectionUrl, success: false, error: code });
+        if (code === "monthly_quota_exceeded") {
+          for (const remainingUrl of requested.slice(index + 1)) {
+            results.push({ inspectionUrl: remainingUrl, success: false, error: "monthly_quota_exceeded" });
+          }
+          break;
+        }
+      }
+    }
+    const usage = await readMonthlyQuota(env.DB, session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth);
+    return json({ results, usage });
+  }
+
   if (url.pathname === "/api/google/inspect-url" && request.method === "POST") {
     if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
     let body;
