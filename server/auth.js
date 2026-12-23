@@ -150,6 +150,7 @@ async function readSession(request, env) {
   ).bind(session.id).all();
 
   return {
+    quotaIdentityHash: grantEligibility.googleSubHash,
     user: {
       id: session.id,
       email: session.email,
