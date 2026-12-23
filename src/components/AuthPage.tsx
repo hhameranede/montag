@@ -135,7 +135,7 @@ export default function AuthPage() {
   }
 
   const errorMessages: Record<string, string> = {
-    not_configured: "Google sign-in is not configured yet. The account foundation and secure token storage must be configured first.",
+    not_configured: "Google sign-in is not configured yet. The account authentication configuration must be completed first.",
     google_denied: "Google authorization was cancelled.",
     invalid_state: "This authorization link expired or was already used. Please try again.",
     invalid_callback: "Google returned an incomplete authorization response. Please try again.",
@@ -169,14 +169,13 @@ export default function AuthPage() {
             </div>
             <div className="connection-placeholder integration-panel">
               <div className="connection-heading"><span className="google-mark">G</span><span><b>Google data sources</b><small>One secure connection for Search Console and Analytics 4</small></span></div>
-              {googleNotice === "google_connected" && <p className="integration-success" role="status">{errorMessages.google_connected}</p>}
+              {googleNotice && <p className={googleNotice === "google_connected" ? "integration-success" : "integration-error"} role="status">{errorMessages[googleNotice] || "Google data connection needs attention."}</p>}
               {!googleStatus ? (
                 <p>Checking your Google data connection…</p>
               ) : !googleStatus.connected ? (
                 <>
                   <span className="connection-state">NOT CONNECTED</span>
                   <p>Your account is ready. Connect Google separately when you want to import your Search Console sites and GA4 properties. This requests read-only data access and is not required to create an account.</p>
-                  {googleNotice && <p className={googleNotice === "google_connected" ? "integration-success" : "integration-error"} role="status">{errorMessages[googleNotice] || "Google data connection needs attention."}</p>}
                   <a className="auth-primary integration-connect" href="/api/google/connect/start"><span className="google-mark">G</span> Connect Google data <ArrowIcon /></a>
                 </>
               ) : (
