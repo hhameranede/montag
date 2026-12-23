@@ -141,6 +141,17 @@ type GoogleReport = {
   usage: { reports: { used: number; limit: number; remaining: number; resetsAt: string } | null };
 };
 
+const DEFAULT_PLAN: PlanEntitlements = {
+  key: "free", name: "Free", maxReportDays: 28,
+  limits: { queryRows: 25, pageRows: 100, queryPageRows: 0, reportsPerMonth: 30, urlInspectionsPerMonth: 0 },
+  features: { seoOpportunities: true, keywordCannibalization: false, contentDecay: false, queryDecay: false, csvExport: false, urlInspection: false, searchIntent: false, countryDeviceBreakdown: false },
+};
+const PLAN_CARDS = [
+  { key: "free", name: "Free", range: "28 days", rows: "25 queries · 100 pages", reports: "30 report refreshes / month", features: "SEO opportunities and core Search Console + GA4 overview" },
+  { key: "developer", name: "Developer", range: "90 days", rows: "1,000 query and page rows", reports: "300 reports · 25 URL inspections / month", features: "Cannibalization, content/query decline, URL Inspection and CSV exports" },
+  { key: "pro", name: "Pro", range: "16 months", rows: "Up to 25,000 rows", reports: "2,000 reports · 500 URL inspections / month", features: "Everything in Developer plus Search Intent and country/device analysis" },
+] as const;
+
 export default function AuthPage() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -364,6 +375,7 @@ export default function AuthPage() {
     google_connect_failed: "Google data connection could not be completed. Please try again.",
   };
   const workspace = auth?.workspaces?.[0];
+  const activePlan = auth?.user?.plan || DEFAULT_PLAN;
   const trendData = report ? buildDailyTrend({
     range: report.range,
     searchConsoleDaily: report.searchConsole.daily,
@@ -402,6 +414,28 @@ export default function AuthPage() {
               <span><b>{workspace?.name || "Your workspace"}</b><small>{workspace?.role || "member"} · Personal workspace</small></span>
               <span className="workspace-status"><CheckIcon /> Ready</span>
             </div>
+            <section className="plan-overview" aria-labelledby="plan-overview-title">
+              <div className="plan-overview-heading">
+                <div><span className="plan-eyebrow">ACCOUNT PLAN</span><h2 id="plan-overview-title">{activePlan.name}</h2><p>Your feature access is enforced by the OrgaRank API.</p></div>
+                <span className="plan-current-badge">Current plan</span>
+              </div>
+              <div className="plan-usage-grid">
+                <div><small>Report refreshes this month</small><b>{planUsage?.usage.reports.used ?? 0} / {activePlan.limits.reportsPerMonth}</b><span>{planUsage?.usage.reports.remaining ?? activePlan.limits.reportsPerMonth} remaining</span></div>
+                <div><small>URL inspections this month</small><b>{planUsage?.usage.urlInspections.used ?? 0} / {activePlan.limits.urlInspectionsPerMonth}</b><span>{activePlan.limits.urlInspectionsPerMonth === 0 ? "Developer plan required" : `${planUsage?.usage.urlInspections.remaining ?? activePlan.limits.urlInspectionsPerMonth} remaining`}</span></div>
+              </div>
+              <div className="plan-comparison-grid">
+                {PLAN_CARDS.map((tier) => (
+                  <article className={`plan-tier-card ${activePlan.key === tier.key ? "is-current" : ""}`} key={tier.key}>
+                    <div><b>{tier.name}</b>{activePlan.key === tier.key && <span>ACTIVE</span>}</div>
+                    <strong>{tier.range}</strong>
+                    <small>{tier.rows}</small>
+                    <small>{tier.reports}</small>
+                    <p>{tier.features}</p>
+                  </article>
+                ))}
+              </div>
+              <small className="plan-provisioning-note">Paid-plan access is not sold or activated in this build. Developer and Pro entitlements must be granted by a verified subscription system; there is no client-side plan switch.</small>
+            </section>
             <div className="connection-placeholder integration-panel">
               <div className="connection-heading"><span className="google-mark">G</span><span><b>Google data sources</b><small>One secure connection for Search Console and Analytics 4</small></span></div>
               {googleNotice && <p className={googleNotice === "google_connected" ? "integration-success" : "integration-error"} role="status">{errorMessages[googleNotice] || "Google data connection needs attention."}</p>}
@@ -443,7 +477,10 @@ export default function AuthPage() {
                     <select id="report-window" value={reportWindow} onChange={(event) => { setReportWindow(event.target.value); setReport(null); }}>
                       <option value="7">Last 7 completed days</option>
                       <option value="28">Last 28 completed days</option>
-                      <option value="90">Last 90 completed days</option>
+                      <option value="90" disabled={activePlan.maxReportDays < 90}>Last 90 completed days · Developer</option>
+                      <option value="180" disabled={activePlan.maxReportDays < 180}>Last 180 completed days · Pro</option>
+                      <option value="365" disabled={activePlan.maxReportDays < 365}>Last 365 completed days · Pro</option>
+                      <option value="487" disabled={activePlan.maxReportDays < 487}>Last 16 months · Pro</option>
                     </select>
                     <button className="auth-secondary integration-report-button" type="button" onClick={loadReport} disabled={loadingReport || !selectedSite || !selectedAnalytics}>{loadingReport ? "Loading analytics…" : "Load live report"}</button>
                   </div>
@@ -475,7 +512,7 @@ export default function AuthPage() {
                       <section className="integration-breakdown">
                         <div className="integration-breakdown-heading">
                           <div><b>Top search queries</b><small>{sortedQueries.length} of {report.searchConsole.queries.length} shown</small></div>
-                          <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-queries.csv", sortedQueries)} disabled={!sortedQueries.length}>Export CSV</button>
+                          {activePlan.features.csvExport ? <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-queries.csv", sortedQueries)} disabled={!sortedQueries.length}>Export all CSV</button> : <span className="plan-locked-label">Developer feature</span>}
                         </div>
                         <div className="report-table-controls">
                           <input type="search" aria-label="Filter search queries" placeholder="Filter queries…" value={queryFilter} onChange={(event) => setQueryFilter(event.target.value)} />
@@ -483,12 +520,12 @@ export default function AuthPage() {
                             <option value="clicks">Sort: clicks</option><option value="impressions">Sort: impressions</option><option value="ctr">Sort: CTR</option><option value="position">Sort: position</option>
                           </select>
                         </div>
-                        {sortedQueries.length ? <div className="integration-table-wrap"><table><thead><tr><th>Query</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{sortedQueries.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No query rows were returned for this period.</p>}
+                        {sortedQueries.length ? <div className="integration-table-wrap"><table><thead><tr><th>Query</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{sortedQueries.slice(0, 25).map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No query rows were returned for this period.</p>}
                       </section>
                       <section className="integration-breakdown">
                         <div className="integration-breakdown-heading">
                           <div><b>Top pages</b><small>{sortedPages.length} of {report.searchConsole.pages.length} shown</small></div>
-                          <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-pages.csv", sortedPages)} disabled={!sortedPages.length}>Export CSV</button>
+                          {activePlan.features.csvExport ? <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-pages.csv", sortedPages)} disabled={!sortedPages.length}>Export all CSV</button> : <span className="plan-locked-label">Developer feature</span>}
                         </div>
                         <div className="report-table-controls">
                           <input type="search" aria-label="Filter pages" placeholder="Filter page URLs…" value={pageFilter} onChange={(event) => setPageFilter(event.target.value)} />
@@ -497,7 +534,7 @@ export default function AuthPage() {
                           </select>
                         </div>
                         <small>Inspect URL checks Google's indexed version only; it does not test the live page or request indexing. Each inspection uses Google's URL Inspection quota.</small>
-                        {sortedPages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th><th>Google index</th></tr></thead><tbody>{sortedPages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td><td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
+                        {sortedPages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th>{activePlan.features.urlInspection && <th>Google index</th>}</tr></thead><tbody>{sortedPages.slice(0, 25).map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td>{activePlan.features.urlInspection && <td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td>}</tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
                         {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
                         {Object.entries(urlInspections).map(([url, result]) => (
                           <article className="url-inspection-result" key={url}>
