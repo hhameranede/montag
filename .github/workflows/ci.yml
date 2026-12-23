@@ -43,3 +43,14 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 3
+
+      - name: Export deployable assets for direct Worker upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do
+            relative="${file#dist/}"
+            mime="$(file --brief --mime-type "$file")"
+            encoded="$(base64 --wrap=0 "$file")"
+            printf '%s' "$encoded" | fold --width=30000 | awk -v path="$relative" -v mime="$mime" 'BEGIN { i=0 } { printf "ORGARANK_ASSET|%s|%s|%d|%s\n", path, mime, i++, $0 }'
+          done < <(find dist -type f ! -name '*.map' | sort)
