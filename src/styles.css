@@ -496,3 +496,59 @@ button:focus-visible, a:focus-visible { outline: 3px solid #89a85d; outline-offs
 .integration-table-wrap td:first-child { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .integration-table-wrap tr:last-child td { border-bottom: 0; }
 .integration-table-wrap a { color: #526b3d; text-decoration: none; }
+
+
+.account-danger-zone {
+  margin-top: 28px;
+  padding: 20px;
+  border: 1px solid #ead8d5;
+  border-radius: 12px;
+  background: #fffafa;
+}
+.account-danger-zone h2 {
+  margin: 0 0 8px;
+  color: #7d3028;
+  font-size: 17px;
+}
+.account-danger-zone p {
+  margin: 8px 0;
+  color: #66514e;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.account-retention-note a { text-decoration: underline; }
+.account-delete-trigger {
+  border: 1px solid #9d443a;
+  border-radius: 8px;
+  background: #fff;
+  color: #8b3027;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.account-delete-trigger:disabled { opacity: .45; cursor: not-allowed; }
+.account-delete-confirm { margin-top: 14px; }
+.account-delete-confirm label {
+  display: block;
+  margin-bottom: 6px;
+  color: #5b4541;
+  font-size: 13px;
+  font-weight: 700;
+}
+.account-delete-input {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid #cdb8b4;
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+.account-delete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
