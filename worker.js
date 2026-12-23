@@ -1,4 +1,5 @@
 import { handleAuthRequest } from "./server/auth.js";
+import { handleAccountDeletionRequest } from "./server/account-deletion.js";
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -29,6 +30,9 @@ export default {
         { headers: SECURITY_HEADERS },
       );
     }
+
+    const deletionResponse = await handleAccountDeletionRequest(request, env);
+    if (deletionResponse) return withHeaders(deletionResponse);
 
     const authResponse = await handleAuthRequest(request, env);
     if (authResponse) return withHeaders(authResponse);
