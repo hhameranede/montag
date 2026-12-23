@@ -214,7 +214,7 @@ export async function discoverGoogleProperties(env, userId) {
 }
 
 export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate }) {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(endDate) || startDate > endDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
     throw new Error("invalid_report_date_range");
   }
   const [site, property] = await Promise.all([
