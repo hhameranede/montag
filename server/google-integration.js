@@ -446,8 +446,8 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
   const plan = getPlanEntitlements(session.user.plan?.key);
   if (url.pathname === "/api/google/usage" && request.method === "GET") {
     const [reports, urlInspections] = await Promise.all([
-      readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "reports", plan.limits.reportsPerMonth),
-      readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
+      readMonthlyQuota(env.DB, session.quotaIdentityHash || session.quotaIdentityHash || session.user.id, "reports", plan.limits.reportsPerMonth),
+      readMonthlyQuota(env.DB, session.quotaIdentityHash || session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
     ]);
     return json({ plan, usage: { reports, urlInspections } });
   }
@@ -501,7 +501,7 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
       const inspectionUrl = requested[index];
       try {
         const result = await inspectGoogleUrl(env, session.user.id, { siteUrl, inspectionUrl }, {
-          beforeGoogleRequest: () => consumeMonthlyQuota(env.DB, session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
+          beforeGoogleRequest: () => consumeMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
         });
         results.push({ inspectionUrl, success: true, result });
       } catch (error) {
@@ -515,7 +515,7 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
         }
       }
     }
-    const usage = await readMonthlyQuota(env.DB, session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth);
+    const usage = await readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth);
     return json({ results, usage });
   }
 
@@ -532,7 +532,7 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
       let usage;
       const result = await inspectGoogleUrl(env, session.user.id, body, {
         beforeGoogleRequest: async () => {
-          usage = await consumeMonthlyQuota(env.DB, session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth);
+          usage = await consumeMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth);
         },
       });
       return json({ ...result, usage });
@@ -560,7 +560,7 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     try {
       return json(await getGoogleAnalyticsReport(env, session.user.id, {
         siteUrl, ga4PropertyId, startDate, endDate, plan: plan.key,
-        beforeGoogleRequest: () => consumeMonthlyQuota(env.DB, session.user.id, "reports", plan.limits.reportsPerMonth),
+        beforeGoogleRequest: () => consumeMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "reports", plan.limits.reportsPerMonth),
       }));
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_report_failed";
