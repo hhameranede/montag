@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { encryptGoogleToken, handleGoogleIntegrationRequest, inspectGoogleUrl } from "../server/google-integration.js";
+import { encryptGoogleToken, getGoogleAnalyticsReport, handleGoogleIntegrationRequest, inspectGoogleUrl } from "../server/google-integration.js";
 
 const encryptionKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -231,4 +231,67 @@ test("bulk URL inspection is Pro-only and rejects batches larger than twenty", a
   );
   assert.equal(proResponse.status, 400);
   assert.equal((await proResponse.json()).maxBatchSize, 20);
+});
+)).maxBatchSize, 20);
+});
+
+
+test("Google token refresh failures do not consume report or URL inspection quota", async () => {
+  const siteUrl = "https://example.com/";
+  const encryptedRefresh = await encryptGoogleToken("expired-refresh-token", encryptionKey);
+  const connection = {
+    user_id: "user-1",
+    access_token_ciphertext: encryptedRefresh,
+    refresh_token_ciphertext: encryptedRefresh,
+    expires_at: Date.now() - 60_000,
+    scope: "https://www.googleapis.com/auth/webmasters.readonly",
+    connected_at: "2026-12-23T00:00:00.000Z",
+  };
+  const env = {
+    GOOGLE_TOKEN_ENCRYPTION_KEY: encryptionKey,
+    GOOGLE_CLIENT_ID: "client-id",
+    GOOGLE_CLIENT_SECRET: "client-secret",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            return {
+              first: async () => {
+                if (sql.includes("google_oauth_connections")) return connection;
+                if (sql.includes("google_properties")) return { external_id: values[1] };
+                return null;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ error: "invalid_grant" }, { status: 400 });
+  let inspectionQuotaCalls = 0;
+  let reportQuotaCalls = 0;
+  try {
+    await assert.rejects(
+      inspectGoogleUrl(env, "user-1", { siteUrl, inspectionUrl: "https://example.com/page" }, {
+        beforeGoogleRequest: async () => { inspectionQuotaCalls += 1; },
+      }),
+      /google_token_refresh_failed/,
+    );
+    await assert.rejects(
+      getGoogleAnalyticsReport(env, "user-1", {
+        siteUrl,
+        ga4PropertyId: "123456",
+        startDate: "2026-12-01",
+        endDate: "2026-12-23",
+        plan: "developer",
+        beforeGoogleRequest: async () => { reportQuotaCalls += 1; },
+      }),
+      /google_token_refresh_failed/,
+    );
+    assert.equal(inspectionQuotaCalls, 0);
+    assert.equal(reportQuotaCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
