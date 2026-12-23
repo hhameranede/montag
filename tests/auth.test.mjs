@@ -177,3 +177,52 @@ test("account sign-in setup does not depend on the analytics token encryption ke
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { authenticated: false, setupRequired: false });
 });
+
+test("Google data consent is a separate authenticated flow with user-bound state", async () => {
+  const inserted = [];
+  const sessionUser = {
+    id: "user-123",
+    email: "person@example.com",
+    display_name: "Person",
+    avatar_url: null,
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            run: async () => {
+              if (sql.includes("INSERT INTO oauth_login_states")) inserted.push(values);
+              return { success: true };
+            },
+            first: async () => sql.includes("SELECT u.id, u.email") ? sessionUser : null,
+            all: async () => ({ results: [] }),
+          };
+        },
+      };
+    },
+  };
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/google/connect/start", {
+      headers: { Cookie: "__Host-orgarank_session=opaque-token" },
+    }),
+    {
+      DB: db,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+      GOOGLE_TOKEN_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    },
+  );
+  assert.equal(response.status, 302);
+  const authorization = new URL(response.headers.get("location"));
+  assert.equal(
+    authorization.searchParams.get("scope"),
+    "openid email profile https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/analytics.readonly",
+  );
+  assert.equal(authorization.searchParams.get("access_type"), "offline");
+  assert.equal(authorization.searchParams.get("prompt"), "consent select_account");
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0][3], "connect");
+  assert.equal(inserted[0][4], "user-123");
+});
