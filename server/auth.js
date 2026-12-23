@@ -1,4 +1,5 @@
 const SESSION_COOKIE = "__Host-orgarank_session";
+const OAUTH_STATE_COOKIE = "__Host-orgarank_oauth_state";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -64,6 +65,14 @@ export function clearSessionCookie() {
   return `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 }
 
+export function createOAuthStateCookie(state) {
+  return `${OAUTH_STATE_COOKIE}=${encodeURIComponent(state)}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export function clearOAuthStateCookie() {
+  return `${OAUTH_STATE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+}
+
 export function isSameOriginMutation(request) {
   const origin = request.headers.get("Origin");
   if (!origin) return false;
@@ -85,10 +94,13 @@ function json(data, status = 200, headers = {}) {
   });
 }
 
-function redirectToLogin(request, error) {
+function redirectToLogin(request, error, clearState = false) {
   const target = new URL("/login", request.url);
   if (error) target.searchParams.set("error", error);
-  return Response.redirect(target.toString(), 302);
+  const response = Response.redirect(target.toString(), 302);
+  response.headers.set("Cache-Control", "no-store");
+  if (clearState) response.headers.append("Set-Cookie", clearOAuthStateCookie());
+  return response;
 }
 
 async function readSession(request, env) {
@@ -235,7 +247,10 @@ async function beginGoogleLogin(request, env) {
     prompt: "select_account",
   }).toString();
 
-  return Response.redirect(authorizationUrl.toString(), 302);
+  const response = Response.redirect(authorizationUrl.toString(), 302);
+  response.headers.set("Cache-Control", "no-store");
+  response.headers.append("Set-Cookie", createOAuthStateCookie(state));
+  return response;
 }
 
 async function completeGoogleLogin(request, env) {
@@ -244,18 +259,21 @@ async function completeGoogleLogin(request, env) {
   }
 
   const url = new URL(request.url);
-  if (url.searchParams.has("error")) return redirectToLogin(request, "google_denied");
+  if (url.searchParams.has("error")) return redirectToLogin(request, "google_denied", true);
 
   const state = url.searchParams.get("state");
   const code = url.searchParams.get("code");
-  if (!state || !code) return redirectToLogin(request, "invalid_callback");
+  const stateCookie = parseCookies(request.headers.get("Cookie") || "")[OAUTH_STATE_COOKIE];
+  if (!state || !code || !stateCookie || !constantTimeEqual(state, stateCookie)) {
+    return redirectToLogin(request, "invalid_state", true);
+  }
 
   const stateHash = await sha256Hex(state);
   const now = Date.now();
   const pending = await env.DB.prepare(
     "SELECT state_hash, nonce_hash, code_verifier FROM oauth_login_states WHERE state_hash = ? AND expires_at > ? LIMIT 1",
   ).bind(stateHash, now).first();
-  if (!pending) return redirectToLogin(request, "invalid_state");
+  if (!pending) return redirectToLogin(request, "invalid_state", true);
 
   await env.DB.prepare("DELETE FROM oauth_login_states WHERE state_hash = ?").bind(stateHash).run();
 
@@ -326,16 +344,15 @@ async function completeGoogleLogin(request, env) {
       "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
     ).bind(sessionHash, user.id, nowIso, expiresAt, nowIso).run();
 
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: new URL("/app", request.url).toString(),
-        "Cache-Control": "no-store",
-        "Set-Cookie": createSessionCookie(sessionToken),
-      },
+    const headers = new Headers({
+      Location: new URL("/app", request.url).toString(),
+      "Cache-Control": "no-store",
     });
+    headers.append("Set-Cookie", createSessionCookie(sessionToken));
+    headers.append("Set-Cookie", clearOAuthStateCookie());
+    return new Response(null, { status: 302, headers });
   } catch {
-    return redirectToLogin(request, "authentication_failed");
+    return redirectToLogin(request, "authentication_failed", true);
   }
 }
 
