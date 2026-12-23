@@ -196,6 +196,18 @@ test("Free plan cannot run technical audits and unauthorized properties consume 
 test("Pro technical audit caps URL samples at twenty and requires same-origin requests", async () => {
   const { env } = await createAuditEnv();
   const pro = { user: { id: "user-1", plan: { key: "pro" } }, quotaIdentityHash: "stable-subject-hash" };
+  const developerTooMany = await handleGoogleIntegrationRequest(
+    new Request("https://orgarank.tech/api/google/technical-audit", {
+      method: "POST",
+      headers: { Origin: "https://orgarank.tech", "Content-Type": "application/json" },
+      body: JSON.stringify({ siteUrl, inspectionUrls: Array.from({ length: 11 }, (_, index) => "https://example.com/" + index) }),
+    }),
+    env,
+    { user: { id: "user-1", plan: { key: "developer" } }, quotaIdentityHash: "stable-subject-hash" },
+  );
+  assert.equal(developerTooMany.status, 400);
+  assert.equal((await developerTooMany.json()).maxUrls, 10);
+
   const tooMany = await handleGoogleIntegrationRequest(
     new Request("https://orgarank.tech/api/google/technical-audit", {
       method: "POST",
