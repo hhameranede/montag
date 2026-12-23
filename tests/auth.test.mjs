@@ -229,7 +229,7 @@ test("Google data consent is a separate authenticated flow with user-bound state
 });
 
 
-test("Google analytics report requests daily, query and page Search Console dimensions", async () => {
+test("Google analytics report requests daily, query, page and query-page Search Console dimensions", async () => {
   const encryptionKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
   const accessCiphertext = await encryptGoogleToken("test-access-token", encryptionKey);
   const connection = {
