@@ -322,10 +322,10 @@ export default function AuthPage() {
   const trendLabel = trendMetric === "clicks" ? "Search clicks" : trendMetric === "impressions" ? "Search impressions" : "GA4 sessions";
   const sortedQueries = report ? [...report.searchConsole.queries]
     .filter((item) => item.name.toLowerCase().includes(queryFilter.trim().toLowerCase()))
-    .sort((a, b) => b[querySort] - a[querySort] || a.name.localeCompare(b.name)) : [];
+    .sort((a, b) => (querySort === "position" ? a.position - b.position : b[querySort] - a[querySort]) || a.name.localeCompare(b.name)) : [];
   const sortedPages = report ? [...report.searchConsole.pages]
     .filter((item) => item.name.toLowerCase().includes(pageFilter.trim().toLowerCase()))
-    .sort((a, b) => b[pageSort] - a[pageSort] || a.name.localeCompare(b.name)) : [];
+    .sort((a, b) => (pageSort === "position" ? a.position - b.position : b[pageSort] - a[pageSort]) || a.name.localeCompare(b.name)) : [];
 
   return (
     <main className="auth-page">
