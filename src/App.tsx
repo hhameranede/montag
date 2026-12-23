@@ -1,4 +1,4 @@
-import { ArrowIcon, Brand, CheckIcon, GridIcon, PulseIcon, SearchIcon, SparkIcon } from "./components/Brand";
+import { ArrowIcon, Brand, CheckIcon, GridIcon, PulseIcon, SearchIcon, SparkIcon } from "./components/Brand";\nimport AuthPage from "./components/AuthPage";
 import { chartPoints, previewMetrics, previewOpportunities } from "./data/preview";
 
 function DashboardPreview() {
@@ -96,7 +96,7 @@ function App() {
             <a href="#method">How it works</a>
             <a href="#principles">Our approach</a>
           </nav>
-          <a className="header-cta" href="#product-preview">Explore OrgaRank <ArrowIcon /></a>
+          <a className="header-cta" href="/login">Sign in <ArrowIcon /></a>
         </div>
       </header>
 
@@ -219,7 +219,7 @@ function App() {
           <div className="container closing-inner">
             <div className="closing-mark"><Brand compact /></div>
             <div><span className="closing-eyebrow">ORGANIC SEARCH INTELLIGENCE</span><h2>Make your next SEO move <em>count.</em></h2></div>
-            <a className="button button-light" href="#product-preview">Explore OrgaRank <ArrowIcon /></a>
+            <a className="button button-light" href="/login">Sign in to OrgaRank <ArrowIcon /></a>
           </div>
         </section>
       </main>
