@@ -38,6 +38,16 @@ type CannibalizationFinding = {
   distribution: { leadingPageShare: number; secondPageShare: number };
   recommendation: string;
 };
+type ContentDecayFinding = {
+  id: string;
+  url: string;
+  signal: "stronger" | "review";
+  previous: { clicks: number; impressions: number; position: number };
+  current: { clicks: number; impressions: number; position: number };
+  changes: { clicksPercent: number | null; impressionsPercent: number; positionDelta: number | null };
+  reason: string;
+  recommendation: string;
+};
 type GoogleReport = {
   range: { startDate: string; endDate: string };
   searchConsole: {
@@ -51,6 +61,11 @@ type GoogleReport = {
   analytics: { sessions: number; users: number; engagementRate: number; conversions: number };
   opportunities: SeoOpportunity[];
   cannibalization: CannibalizationFinding[];
+  contentDecay: {
+    previousRange: { startDate: string; endDate: string };
+    findings: ContentDecayFinding[];
+    coverageNote: string;
+  };
 };
 
 export default function AuthPage() {
@@ -352,6 +367,29 @@ export default function AuthPage() {
                         </article>
                       )) : <p>No potential query overlap met the minimum data thresholds in the returned rows. This is not a site-wide guarantee that cannibalization is absent.</p>}
                       <small>These are review signals, not proof of a ranking conflict. Search Console returns a bounded top-row dataset.</small>
+                    </section>
+                    <section className="content-decay-tool" aria-labelledby="content-decay-title">
+                      <div className="seo-opportunities-heading">
+                        <div><b id="content-decay-title">Content decay monitor</b><span>Period-over-period declines in organic search performance.</span></div>
+                        <span>{report.contentDecay.findings.length} flagged</span>
+                      </div>
+                      <p className="content-decay-period">Compared with {report.contentDecay.previousRange.startDate} – {report.contentDecay.previousRange.endDate}</p>
+                      {report.contentDecay.findings.length ? report.contentDecay.findings.map((finding) => (
+                        <article className="content-decay-card" key={finding.id}>
+                          <div className="seo-opportunity-top">
+                            <span className={`seo-priority ${finding.signal === "stronger" ? "high" : "medium"}`}>{finding.signal === "stronger" ? "Priority review" : "Review"}</span>
+                          </div>
+                          <b className="seo-opportunity-target">{finding.url}</b>
+                          <div className="content-decay-comparison">
+                            <div><small>Previous clicks</small><b>{finding.previous.clicks.toLocaleString()}</b><small>{finding.previous.impressions.toLocaleString()} impressions</small></div>
+                            <div><small>Current clicks</small><b>{finding.current.clicks.toLocaleString()}</b><small>{finding.current.impressions.toLocaleString()} impressions</small></div>
+                            <div><small>Impressions change</small><b className="content-decay-negative">{(finding.changes.impressionsPercent * 100).toFixed(0)}%</b><small>Average position {finding.previous.position.toFixed(1)} → {finding.current.position.toFixed(1)}</small></div>
+                          </div>
+                          <p>{finding.reason}</p>
+                          <div className="seo-opportunity-action"><b>Recommended review</b><span>{finding.recommendation}</span></div>
+                        </article>
+                      )) : <p>No significant declines met the comparison thresholds for pages present in both periods.</p>}
+                      <small>{report.contentDecay.coverageNote} Declines can reflect seasonality, demand shifts or reporting changes; review before editing content.</small>
                     </section>
                     <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Opportunities use transparent product heuristics on the returned top rows; they are not ranking guarantees or traffic forecasts.</small>
                   </div>}
