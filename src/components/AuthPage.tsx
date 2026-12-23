@@ -74,7 +74,6 @@ export default function AuthPage() {
               <span className="connection-state">NOT CONNECTED</span>
               <p>Search Console connection is the next setup step. No search data has been imported yet.</p>
             </div>
-            <a className="auth-primary" href="/app">Open workspace <ArrowIcon /></a>
             <button className="auth-secondary" type="button" onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button>
           </>
         ) : (
