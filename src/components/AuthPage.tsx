@@ -68,6 +68,7 @@ export default function AuthPage() {
   const [selectedAnalytics, setSelectedAnalytics] = useState("");
   const [report, setReport] = useState<GoogleReport | null>(null);
   const [loadingReport, setLoadingReport] = useState(false);
+  const [reportWindow, setReportWindow] = useState("28");
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
   const googleNotice = params.get("google");
@@ -106,11 +107,22 @@ export default function AuthPage() {
     if (!selectedAnalytics && firstAnalytics) setSelectedAnalytics(firstAnalytics.external_id || firstAnalytics.propertyId || "");
   }, [googleStatus, selectedSite, selectedAnalytics]);
 
+  function getReportDateRange() {
+    const end = new Date();
+    end.setUTCDate(end.getUTCDate() - 1);
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - (Number(reportWindow) - 1));
+    return {
+      startDate: start.toISOString().slice(0, 10),
+      endDate: end.toISOString().slice(0, 10),
+    };
+  }
+
   async function loadReport() {
     if (!selectedSite || !selectedAnalytics) return;
     setLoadingReport(true);
     try {
-      const query = new URLSearchParams({ site: selectedSite, property: selectedAnalytics });
+      const query = new URLSearchParams({ site: selectedSite, property: selectedAnalytics, ...getReportDateRange() });
       const response = await fetch(`/api/google/report?${query.toString()}`, { credentials: "same-origin", cache: "no-store" });
       const value = await response.json() as GoogleReport & { error?: string };
       if (!response.ok) throw new Error(value.error || "google_report_failed");
@@ -264,7 +276,15 @@ export default function AuthPage() {
                       })}
                     </select>
                   </div>
-                  <button className="auth-secondary integration-report-button" type="button" onClick={loadReport} disabled={loadingReport || !selectedSite || !selectedAnalytics}>{loadingReport ? "Loading analytics…" : "Load live analytics · last 28 days"}</button>
+                  <div className="integration-report-controls">
+                    <label htmlFor="report-window">Reporting period</label>
+                    <select id="report-window" value={reportWindow} onChange={(event) => { setReportWindow(event.target.value); setReport(null); }}>
+                      <option value="7">Last 7 completed days</option>
+                      <option value="28">Last 28 completed days</option>
+                      <option value="90">Last 90 completed days</option>
+                    </select>
+                    <button className="auth-secondary integration-report-button" type="button" onClick={loadReport} disabled={loadingReport || !selectedSite || !selectedAnalytics}>{loadingReport ? "Loading analytics…" : "Load live report"}</button>
+                  </div>
                   {report && <div className="integration-report">
                     <div><b>Search Console</b><span>{report.searchConsole.clicks.toLocaleString()} clicks</span><small>{report.searchConsole.impressions.toLocaleString()} impressions · {(report.searchConsole.ctr * 100).toFixed(1)}% CTR · position {report.searchConsole.averagePosition.toFixed(1)}</small></div>
                     <div><b>Google Analytics 4</b><span>{report.analytics.sessions.toLocaleString()} sessions</span><small>{report.analytics.users.toLocaleString()} users · {(report.analytics.engagementRate * 100).toFixed(1)}% engagement · {report.analytics.conversions.toLocaleString()} conversions</small></div>
