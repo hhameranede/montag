@@ -99,7 +99,7 @@ export async function consumeMonthlyQuota(db, subjectHash, feature, limit, now =
   const row = await db.prepare(
     `INSERT INTO plan_usage (subject_hash, feature, period_start, usage_count, updated_at, retention_expires_at)
      VALUES (?, ?, ?, 1, ?, NULL)
-     ON CONFLICT(user_id, feature, period_start) DO UPDATE SET
+     ON CONFLICT(subject_hash, feature, period_start) DO UPDATE SET
        usage_count = plan_usage.usage_count + 1,
        updated_at = excluded.updated_at
      WHERE plan_usage.usage_count < ?
