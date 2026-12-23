@@ -131,3 +131,49 @@ test("OAuth callback rejects a state value not bound to this browser", async () 
   assert.match(response.headers.get("location"), /error=invalid_state/);
   assert.match(response.headers.get("set-cookie"), /__Host-orgarank_oauth_state=;/);
 });
+
+test("Google sign-in requests identity scopes only and does not require token encryption", async () => {
+  const db = {
+    prepare() {
+      return { bind() { return { run: async () => ({ success: true }) }; } };
+    },
+  };
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/google/start"),
+    {
+      DB: db,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+    },
+  );
+  assert.equal(response.status, 302);
+  const authorization = new URL(response.headers.get("location"));
+  assert.equal(authorization.searchParams.get("scope"), "openid email profile");
+  assert.equal(authorization.searchParams.get("prompt"), "select_account");
+  assert.equal(authorization.searchParams.has("access_type"), false);
+  assert.match(response.headers.get("set-cookie"), /__Host-orgarank_oauth_state=/);
+});
+
+test("Google data connection cannot start without an authenticated OrgaRank session", async () => {
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/google/connect/start"),
+    { DB: {} },
+  );
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "unauthorized" });
+});
+
+test("account sign-in setup does not depend on the analytics token encryption key", async () => {
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/me"),
+    {
+      DB: {},
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+    },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { authenticated: false, setupRequired: false });
+});
