@@ -261,7 +261,7 @@ async function beginGoogleLogin(request, env) {
 
 async function completeGoogleLogin(request, env) {
   if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI) {
-    return redirectToLogin(request, "not_configured");
+    return redirectToLogin(request, "not_configured", true);
   }
 
   const url = new URL(request.url);
