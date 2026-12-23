@@ -1,12 +1,12 @@
-const DATE_ONLY = /^\\d{4}-\\d{2}-\\d{2}$/;
-const COMPACT_DATE = /^(\\d{4})(\\d{2})(\\d{2})$/;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const COMPACT_DATE = /^(\d{4})(\d{2})(\d{2})$/;
 
 function normalizeDate(value) {
   const raw = String(value || "");
   const compact = raw.match(COMPACT_DATE);
-  const date = compact ? `${compact[1]}-${compact[2]}-${compact[3]}` : raw;
+  const date = compact ? compact[1] + "-" + compact[2] + "-" + compact[3] : raw;
   if (!DATE_ONLY.test(date)) return null;
-  const timestamp = Date.parse(`${date}T00:00:00Z`);
+  const timestamp = Date.parse(date + "T00:00:00Z");
   if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== date) return null;
   return date;
 }
@@ -35,8 +35,8 @@ export function buildDailyTrend({ range, searchConsoleDaily = [], analyticsDaily
   else addRows(values, searchConsoleDaily, metric);
 
   const result = [];
-  const cursor = Date.parse(`${startDate}T00:00:00Z`);
-  const end = Date.parse(`${endDate}T00:00:00Z`);
+  const cursor = Date.parse(startDate + "T00:00:00Z");
+  const end = Date.parse(endDate + "T00:00:00Z");
   for (let day = cursor; day <= end; day += 86_400_000) {
     const date = new Date(day).toISOString().slice(0, 10);
     result.push({ date, value: values.get(date) || 0 });
