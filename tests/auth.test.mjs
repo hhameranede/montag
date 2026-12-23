@@ -261,6 +261,9 @@ test("Google analytics report requests daily, query, page and query-page Search 
       if (request.dimensions[0] === "page" && request.startDate === "2026-10-27") {
         return Response.json({ rows: [{ keys: ["https://example.com/seo"], clicks: 30, impressions: 300, ctr: 0.1, position: 8 }] });
       }
+      if (request.dimensions[0] === "query" && request.startDate === "2026-10-27") {
+        return Response.json({ rows: [{ keys: ["organic search tools"], clicks: 30, impressions: 300, ctr: 0.1, position: 8 }] });
+      }
       return Response.json({ rows: rows[request.dimensions.join("+")] || [] });
     }
     if (url.includes("analyticsdata.googleapis.com")) {
@@ -299,7 +302,7 @@ test("Google analytics report requests daily, query, page and query-page Search 
       startDate: "2026-11-25",
       endDate: "2026-12-23",
     });
-    assert.deepEqual(dimensions.sort(), ["date", "page", "page", "query", "query+page"]);
+    assert.deepEqual(dimensions.sort(), ["date", "page", "page", "query", "query", "query+page"]);
     assert.deepEqual(pageRequests.find((item) => item.startDate === "2026-10-27"), { startDate: "2026-10-27", endDate: "2026-11-24", rowLimit: 25000 });
     assert.equal(report.searchConsole.queries[0].name, "organic search tools");
     assert.equal(report.searchConsole.queries[0].clicks, 8);
@@ -312,6 +315,9 @@ test("Google analytics report requests daily, query, page and query-page Search 
     assert.equal(report.contentDecay.findings.length, 1);
     assert.equal(report.contentDecay.findings[0].previous.impressions, 300);
     assert.equal(report.contentDecay.findings[0].current.impressions, 120);
+    assert.equal(report.queryDecay.findings.length, 1);
+    assert.equal(report.queryDecay.findings[0].query, "organic search tools");
+    assert.equal(report.queryDecay.findings[0].previous.impressions, 300);
   } finally {
     globalThis.fetch = originalFetch;
   }
