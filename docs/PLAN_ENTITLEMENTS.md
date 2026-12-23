@@ -42,6 +42,13 @@ Developer and Pro feature definitions are implemented, but subscription checkout
 
 Migration 0005 must be applied to the correct D1 database before deploying a Worker that reads `users.plan` or `plan_usage`. Keep merge, D1 migration, and Production Worker deployment as separate approval gates. The current work is an unmerged PR and must not be treated as live Production behavior.
 
+## Technical audit scope
+
+- The audit uses the Google Search Console Sitemaps API for submitted sitemap status and the Google URL Inspection API for a bounded sample of URLs from the selected report.
+- Developer audits inspect up to 10 sampled URLs; Pro audits inspect up to 20. Every inspected URL also consumes the plan's normal monthly URL Inspection allowance.
+- It does not fetch page HTML, follow user-supplied redirects, crawl arbitrary URLs, or claim full-site coverage. Robots, indexing directives, Google fetch state and canonical differences are reported only when Google exposes them in URL Inspection results.
+- Findings are evidence-based review signals. The audit does not change pages, submit sitemaps, request indexing, or modify Search Console properties.
+
 ## Product integrity notes
 
 - Search intent grouping is transparent keyword-rule classification, not a machine-learning model or a definitive statement of user intent.
