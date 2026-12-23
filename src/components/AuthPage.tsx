@@ -190,7 +190,7 @@ export default function AuthPage() {
       { key: "position", label: "Average position" },
     ];
     const csv = buildCsv(rows, columns);
-    const blob = new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
     const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = objectUrl;
