@@ -1,3 +1,5 @@
+import { handleGoogleIntegrationRequest, saveGoogleOAuthConnection } from "./google-integration.js";
+
 const SESSION_COOKIE = "__Host-orgarank_session";
 const OAUTH_STATE_COOKIE = "__Host-orgarank_oauth_state";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
@@ -208,7 +210,7 @@ async function validateGoogleIdToken(idToken, clientId, expectedNonceHash) {
 }
 
 async function beginGoogleLogin(request, env) {
-  if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI) {
+  if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
     return redirectToLogin(request, "not_configured");
   }
 
@@ -243,12 +245,14 @@ async function beginGoogleLogin(request, env) {
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: env.GOOGLE_REDIRECT_URI,
     response_type: "code",
-    scope: "openid email profile",
+    scope: "openid email profile https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/analytics.readonly",
+    access_type: "offline",
+    include_granted_scopes: "true",
     state,
     nonce,
     code_challenge: challenge,
     code_challenge_method: "S256",
-    prompt: "select_account",
+    prompt: "consent select_account",
   }).toString();
 
   const headers = new Headers({
@@ -328,6 +332,8 @@ async function completeGoogleLogin(request, env) {
       .bind(claims.sub).first();
     if (!user?.id) throw new Error("user_persistence_failed");
 
+    await saveGoogleOAuthConnection(env, user.id, tokenPayload);
+
     const membership = await env.DB.prepare(
       "SELECT workspace_id FROM workspace_memberships WHERE user_id = ? LIMIT 1",
     ).bind(user.id).first();
@@ -396,6 +402,13 @@ export async function handleAuthRequest(request, env) {
   if (path === "/api/auth/logout" && request.method === "POST") return logout(request, env);
   if (path === "/api/auth/google/start" && request.method === "GET") return beginGoogleLogin(request, env);
   if (path === "/api/auth/google/callback" && request.method === "GET") return completeGoogleLogin(request, env);
+
+  if (path.startsWith("/api/google/")) {
+    const session = await readSession(request, env);
+    if (!session) return json({ error: "unauthorized" }, 401);
+    const integrationResponse = await handleGoogleIntegrationRequest(request, env, session);
+    if (integrationResponse) return integrationResponse;
+  }
 
   if (path.startsWith("/api/auth/")) return json({ error: "method_not_allowed" }, 405, { Allow: "GET, POST" });
   return null;
