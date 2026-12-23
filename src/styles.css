@@ -584,3 +584,13 @@ button:focus-visible, a:focus-visible { outline: 3px solid #89a85d; outline-offs
 .cannibalization-pages span { color:#435248; font-size:10px; overflow-wrap:anywhere; }
 .cannibalization-pages small { color:#89948b; font-size:9px; }
 .cannibalization-tool > small { display:block; margin-top:9px; color:#89948b; font-size:9px; line-height:1.5; }
+
+.integration-report-controls { display:grid; grid-template-columns:1fr; gap:8px; margin-top:14px; }
+.integration-report-controls label { color:#647168; font-size:11px; font-weight:650; }
+.integration-report-controls select { width:100%; min-height:42px; padding:9px 11px; border:1px solid #dfe6dc; border-radius:7px; background:#fff; color:#35453b; font:inherit; font-size:12px; }
+.integration-report-controls select:focus-visible { outline:3px solid #89a85d; outline-offset:2px; }
+@media (min-width:560px) {
+  .integration-report-controls { grid-template-columns:minmax(0,1fr) auto; align-items:end; }
+  .integration-report-controls label { grid-column:1 / -1; }
+  .integration-report-controls .integration-report-button { min-width:170px; }
+}
