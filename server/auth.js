@@ -192,8 +192,10 @@ async function validateGoogleIdToken(idToken, clientId, expectedNonceHash) {
   const validIssuer = claims.iss === "https://accounts.google.com" || claims.iss === "accounts.google.com";
   if (!validIssuer || !audiences.includes(clientId)) throw new Error("invalid_id_token_issuer_or_audience");
   if (claims.azp && claims.azp !== clientId) throw new Error("invalid_authorized_party");
+  if (audiences.length > 1 && claims.azp !== clientId) throw new Error("missing_authorized_party");
   if (typeof claims.exp !== "number" || claims.exp <= now) throw new Error("expired_id_token");
   if (typeof claims.iat !== "number" || claims.iat > now + 60) throw new Error("invalid_id_token_time");
+  if (typeof claims.nbf === "number" && claims.nbf > now) throw new Error("id_token_not_yet_valid");
   if (typeof claims.sub !== "string" || !claims.sub) throw new Error("missing_google_subject");
   if (typeof claims.email !== "string" || !(claims.email_verified === true || claims.email_verified === "true")) {
     throw new Error("unverified_google_email");
