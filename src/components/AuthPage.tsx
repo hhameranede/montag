@@ -136,16 +136,15 @@ export default function AuthPage() {
 
   const errorMessages: Record<string, string> = {
     not_configured: "Google sign-in is not configured yet. The account foundation and secure token storage must be configured first.",
-    google_denied: "Google sign-in was cancelled.",
-    invalid_state: "This sign-in link expired or was already used. Please try again.",
-    invalid_callback: "Google returned an incomplete sign-in response. Please try again.",
-    invalid_origin: "This sign-in request came from an unrecognized domain.",
+    google_denied: "Google authorization was cancelled.",
+    invalid_state: "This authorization link expired or was already used. Please try again.",
+    invalid_callback: "Google returned an incomplete authorization response. Please try again.",
+    invalid_origin: "This authorization request came from an unrecognized domain.",
     authentication_failed: "We could not complete sign-in. Please try again.",
-    google_required_scopes_missing: "Please approve access to both Search Console and Google Analytics to continue.",
-    google_refresh_token_missing: "Google did not return offline access. Please try signing in again and approve the requested access.",
+    google_required_scopes_missing: "Please approve the requested read-only Search Console and Analytics access.",
+    google_refresh_token_missing: "Google did not provide offline access. Please try connecting again.",
     google_token_encryption_not_configured: "Secure Google token storage is not configured yet.",
     google_connected: "Google Search Console and Analytics are now connected.",
-    google_denied: "Google data connection was cancelled.",
     google_account_mismatch: "Connect the same Google account you use to sign in to OrgaRank.",
     google_connect_failed: "Google data connection could not be completed. Please try again.",
   };
