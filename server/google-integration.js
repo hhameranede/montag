@@ -1,4 +1,5 @@
 import { generateSeoOpportunities } from "./seo-opportunities.js";
+import { detectKeywordCannibalization } from "./keyword-cannibalization.js";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
@@ -229,7 +230,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
 
   const accessToken = await getAccessToken(env, userId);
   const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
-  const [searchConsole, queryReport, pageReport, analytics] = await Promise.all([
+  const [searchConsole, queryReport, pageReport, queryPageReport, analytics] = await Promise.all([
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -244,6 +245,11 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: 25 }),
+    }),
+    fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["query", "page"], rowLimit: 25000 }),
     }),
     fetchGoogleJson(`https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(ga4PropertyId)}:runReport`, accessToken, {
       method: "POST",
@@ -310,6 +316,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       pages: toSearchBreakdown(pageReport.rows),
       overallCtr: impressions ? clicks / impressions : 0,
     }),
+    cannibalization: detectKeywordCannibalization(queryPageReport.rows),
   };
 }
 
