@@ -205,7 +205,7 @@ test("Google data consent is a separate authenticated flow with user-bound state
               if (sql.includes("INSERT INTO oauth_login_states")) inserted.push(values);
               return { success: true };
             },
-            first: async () => sql.includes("SELECT u.id, u.email") ? sessionUser : null,
+            first: async () => sql.includes("oauth_start_rate_limits") ? { request_count: 1 } : sql.includes("SELECT u.id, u.email") ? sessionUser : null,
             all: async () => ({ results: [] }),
           };
         },
@@ -214,7 +214,7 @@ test("Google data consent is a separate authenticated flow with user-bound state
   };
   const response = await handleAuthRequest(
     new Request("https://orgarank.tech/api/google/connect/start", {
-      headers: { Cookie: "__Host-orgarank_session=opaque-token" },
+      headers: { Cookie: "__Host-orgarank_session=opaque-token", "CF-Connecting-IP": "192.0.2.13" },
     }),
     {
       DB: db,
@@ -348,7 +348,7 @@ test("Google OAuth start is rate-limited per client IP before creating state", a
       return {
         bind() {
           return {
-            first: async () => sql.includes("oauth_start_rate_limits") ? { request_count: 21 } : null,
+            first: async () => sql.includes("oauth_start_rate_limits") ? null : null,
             run: async () => { if (sql.includes("oauth_login_states")) stateWrites += 1; return { success: true }; },
           };
         },
