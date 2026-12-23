@@ -26,11 +26,11 @@ This document describes the server-enforced Free, Developer and Pro capability t
 - Every account receives `users.plan = 'free'` by default through migration `0005_plan_entitlements.sql`.
 - The server resolves entitlements from the persisted plan; the browser cannot select or change a plan.
 - Report date range, returned row limits, optional Google API dimensions, advanced analysis, and URL Inspection are enforced by the Worker.
-- Monthly report refresh and URL Inspection counters use `plan_usage`, keyed by user, feature, and UTC month start. Counter increments use one conditional SQLite upsert with `RETURNING`, so concurrent requests cannot exceed the configured limit.
+- Monthly report refresh and URL Inspection counters use `plan_usage`, keyed by a one-way SHA-256 digest of the stable Google subject, feature, and UTC month start. The raw Google subject is not stored in this ledger. Counter increments use one conditional SQLite upsert with `RETURNING`, so concurrent requests cannot exceed the configured limit.
 - URL Inspection consumes quota only after the URL and authorized Search Console property pass local validation, immediately before the Google API request.
 - Report quota is consumed after date and property authorization checks, before Google API work.
 - `GET /api/google/usage` exposes the current plan and monthly usage without revealing any billing credentials.
-- Deleting a user cascades their plan usage rows through the foreign key.
+- When an account is deleted, its quota counters are retained against the pseudonymous identity digest for up to 24 months so deleting and recreating an account does not immediately reset monthly allowances. The scheduled Worker removes expired deleted-account counters and active-account usage rows older than 24 months.
 
 ## Paid-plan provisioning status
 
