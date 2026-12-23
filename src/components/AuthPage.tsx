@@ -311,7 +311,7 @@ export default function AuthPage() {
                   <div className="integration-source">
                     <b>Google Search Console</b>
                     <span>{googleStatus.searchConsoleProperties.length} properties discovered</span>
-                    <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); setReport(null); }}>
+                    <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); setReport(null); setUrlInspections({}); setInspectionError(""); }}>
                       <option value="">Select a Search Console property</option>
                       {googleStatus.searchConsoleProperties.map((property) => {
                         const id = property.external_id || property.propertyId || "";
