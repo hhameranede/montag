@@ -261,3 +261,18 @@ test("single URL inspection rejects oversized JSON bodies before any quota or Go
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("single URL inspection keeps malformed JSON requests as HTTP 400", async () => {
+  const response = await handleGoogleIntegrationRequest(
+    new Request("https://orgarank.tech/api/google/inspect-url", {
+      method: "POST",
+      headers: { Origin: "https://orgarank.tech", "Content-Type": "application/json" },
+      body: "{invalid",
+    }),
+    {},
+    { user: { id: "user-1", plan: { key: "developer" } } },
+  );
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_inspection_request");
+});
