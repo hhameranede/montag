@@ -49,7 +49,7 @@ export async function ensureFreeGrantClaim(env, googleSub, nowIso = new Date().t
     `UPDATE free_grant_claims
         SET first_seen_at = ?, free_grant_claimed_at = NULL, account_deleted_at = NULL, retention_expires_at = NULL
       WHERE google_sub_hash = ? AND retention_expires_at IS NOT NULL AND retention_expires_at <= ?`,
-  ).bind(nowIsoValue, nowIsoValue, hash, nowIsoValue).run();
+  ).bind(nowIsoValue, hash, nowIsoValue).run();
 
   await env.DB.prepare(
     `INSERT OR IGNORE INTO free_grant_claims
