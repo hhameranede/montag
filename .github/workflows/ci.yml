@@ -34,6 +34,9 @@ jobs:
       - name: Run authentication security tests
         run: npm test
 
+      - name: Exercise OAuth rate-limit SQL with SQLite
+        run: python3 tests/oauth_rate_limit_sqlite_test.py
+
       - name: Validate application
         run: npm run check
 
