@@ -301,9 +301,10 @@ test("Google analytics report requests daily, query, page and query-page Search 
       ga4PropertyId: "123456",
       startDate: "2026-11-25",
       endDate: "2026-12-23",
+      plan: "developer",
     });
     assert.deepEqual(dimensions.sort(), ["date", "page", "page", "query", "query", "query+page"]);
-    assert.deepEqual(pageRequests.find((item) => item.startDate === "2026-10-27"), { startDate: "2026-10-27", endDate: "2026-11-24", rowLimit: 25000 });
+    assert.deepEqual(pageRequests.find((item) => item.startDate === "2026-10-27"), { startDate: "2026-10-27", endDate: "2026-11-24", rowLimit: 1000 });
     assert.equal(report.searchConsole.queries[0].name, "organic search tools");
     assert.equal(report.searchConsole.queries[0].clicks, 8);
     assert.equal(report.searchConsole.pages[0].name, "https://example.com/seo");
