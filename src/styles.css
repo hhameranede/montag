@@ -475,3 +475,11 @@ button:focus-visible, a:focus-visible { outline: 3px solid #89a85d; outline-offs
 @media (max-width: 420px) {
   .integration-actions { grid-template-columns: 1fr; }
 }
+
+.integration-source select { width: 100%; min-height: 37px; margin-top: 5px; padding: 0 9px; border: 1px solid #e1e7de; border-radius: 5px; color: #526157; background: #fff; font: inherit; font-size: 9px; }
+.integration-report-button { margin-top: 13px; }
+.integration-report { display: grid; gap: 12px; margin-top: 13px; padding: 12px; border: 1px solid #e7ece4; border-radius: 6px; background: #fbfcfa; }
+.integration-report div { display: grid; gap: 4px; }
+.integration-report b { color: #46544a; font-size: 10px; }
+.integration-report span { color: #273a32; font-size: 15px; font-weight: 750; }
+.integration-report small { color: #8b968d; font-size: 8px; line-height: 1.6; }
