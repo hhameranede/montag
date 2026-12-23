@@ -11,7 +11,7 @@ This document describes the server-enforced Free, Developer and Pro capability t
 | Page rows returned to the app | 100 | 1,000 | 25,000 |
 | Query-to-page rows used for overlap analysis | Not available | 5,000 | 25,000 |
 | Report refreshes per UTC month | 30 | 300 | 2,000 |
-| Google URL inspections per UTC month | 0 | 25 | 500 |
+| Google URL inspections per UTC month | 0 | 25 (single URL) | 500, including Pro bulk batches of up to 20 URLs |
 | Core SEO opportunities | Yes | Yes | Yes |
 | Keyword cannibalization | — | Yes | Yes |
 | Content decay monitor | — | Yes | Yes |
@@ -19,6 +19,7 @@ This document describes the server-enforced Free, Developer and Pro capability t
 | CSV export | — | Yes | Yes |
 | Search intent grouping | — | — | Yes |
 | Country and device breakdown | — | — | Yes |
+| Bulk URL Inspection (up to 20 per batch) | — | — | Yes |
 
 ## Enforcement
 
