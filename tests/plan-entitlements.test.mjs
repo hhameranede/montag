@@ -39,6 +39,8 @@ test("plan definitions enforce clear Free, Developer and Pro feature boundaries"
   assert.equal(developer.features.searchIntent, false);
   assert.equal(pro.maxReportDays, 487);
   assert.equal(pro.features.searchIntent, true);
+  assert.equal(pro.features.bulkUrlInspection, true);
+  assert.equal(developer.features.bulkUrlInspection, false);
   assert.equal(pro.limits.queryRows, 25000);
   assert.equal(getPlanEntitlements("unknown").key, "free");
 });
