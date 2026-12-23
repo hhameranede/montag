@@ -114,3 +114,19 @@ test("OAuth state cookie is cleared after the callback", () => {
   assert.match(cookie, /^__Host-orgarank_oauth_state=;/);
   assert.match(cookie, /Max-Age=0/);
 });
+
+
+test("OAuth callback rejects a state value not bound to this browser", async () => {
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/google/callback?code=attacker-code&state=attacker-state"),
+    {
+      DB: {},
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "not-used",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+    },
+  );
+  assert.equal(response.status, 302);
+  assert.match(response.headers.get("location"), /error=invalid_state/);
+  assert.match(response.headers.get("set-cookie"), /__Host-orgarank_oauth_state=;/);
+});
