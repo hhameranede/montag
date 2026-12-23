@@ -199,6 +199,7 @@ export default function AuthPage() {
             <div className="auth-eyebrow"><span /> ACCOUNT READY</div>
             <h1 id="auth-title">Welcome to your workspace.</h1>
             <p className="auth-description">You are signed in as <strong>{auth.user?.email}</strong>.</p>
+            {auth.user?.freeGrantEligible === false && <p className="account-retention-note" role="status">The one-time free allowance linked to this Google account has already been claimed. Deleting and recreating the account will not renew it.</p>}
             <div className="workspace-summary">
               <span className="workspace-icon"><GridIcon /></span>
               <span><b>{workspace?.name || "Your workspace"}</b><small>{workspace?.role || "member"} · Personal workspace</small></span>
