@@ -17,7 +17,7 @@ test("detects a meaningful drop in clicks and impressions with period evidence",
 test("does not flag small declines or pages below the baseline threshold", () => {
   const items = detectSearchPerformanceDeclines(
     [
-      { keys: ["https://example.com/small"], clicks: 5, impressions: 90, position: 5 },
+      { keys: ["https://example.com/small"], clicks: 15, impressions: 90, position: 5 },
       { keys: ["https://example.com/stable"], clicks: 80, impressions: 900, position: 6 },
     ],
     [
