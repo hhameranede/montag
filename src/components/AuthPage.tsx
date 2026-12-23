@@ -21,6 +21,7 @@ type PlanEntitlements = {
     queryDecay: boolean;
     csvExport: boolean;
     urlInspection: boolean;
+    bulkUrlInspection: boolean;
     searchIntent: boolean;
     countryDeviceBreakdown: boolean;
   };
@@ -144,12 +145,12 @@ type GoogleReport = {
 const DEFAULT_PLAN: PlanEntitlements = {
   key: "free", name: "Free", maxReportDays: 28,
   limits: { queryRows: 25, pageRows: 100, queryPageRows: 0, reportsPerMonth: 30, urlInspectionsPerMonth: 0 },
-  features: { seoOpportunities: true, keywordCannibalization: false, contentDecay: false, queryDecay: false, csvExport: false, urlInspection: false, searchIntent: false, countryDeviceBreakdown: false },
+  features: { seoOpportunities: true, keywordCannibalization: false, contentDecay: false, queryDecay: false, csvExport: false, urlInspection: false, bulkUrlInspection: false, searchIntent: false, countryDeviceBreakdown: false },
 };
 const PLAN_CARDS = [
   { key: "free", name: "Free", range: "28 days", rows: "25 queries · 100 pages", reports: "30 report refreshes / month", features: "SEO opportunities and core Search Console + GA4 overview" },
   { key: "developer", name: "Developer", range: "90 days", rows: "1,000 query and page rows", reports: "300 reports · 25 URL inspections / month", features: "Cannibalization, content/query decline, URL Inspection and CSV exports" },
-  { key: "pro", name: "Pro", range: "16 months", rows: "Up to 25,000 rows", reports: "2,000 reports · 500 URL inspections / month", features: "Everything in Developer plus Search Intent and country/device analysis" },
+  { key: "pro", name: "Pro", range: "16 months", rows: "Up to 25,000 rows", reports: "2,000 reports · 500 URL inspections / month", features: "Everything in Developer plus bulk URL Inspection, Search Intent and country/device analysis" },
 ] as const;
 
 export default function AuthPage() {
@@ -176,6 +177,7 @@ export default function AuthPage() {
   const [pageSort, setPageSort] = useState<"clicks" | "impressions" | "ctr" | "position">("clicks");
   const [inspectingUrl, setInspectingUrl] = useState("");
   const [urlInspections, setUrlInspections] = useState<Record<string, UrlInspectionResult>>({});
+  const [selectedInspectionUrls, setSelectedInspectionUrls] = useState<string[]>([]);
   const [inspectionError, setInspectionError] = useState("");
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
@@ -292,6 +294,38 @@ export default function AuthPage() {
       setInspectionError(code === "monthly_quota_exceeded" ? "Your monthly URL Inspection allowance has been used."
         : code === "feature_not_in_plan" ? "URL Inspection is available on Developer and Pro."
           : "Google URL inspection failed. Check the selected property and try again.");
+    } finally {
+      setInspectingUrl("");
+    }
+  }
+
+  async function inspectSelectedUrls() {
+    if (!activePlan.features.bulkUrlInspection || !selectedSite || !selectedInspectionUrls.length || selectedInspectionUrls.length > 20) return;
+    setInspectingUrl("__bulk__");
+    setInspectionError("");
+    try {
+      const response = await fetch("/api/google/inspect-urls", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ siteUrl: selectedSite, inspectionUrls: selectedInspectionUrls }),
+      });
+      const value = await response.json() as {
+        error?: string;
+        results?: Array<{ inspectionUrl: string; success: boolean; result?: UrlInspectionResult; error?: string }>;
+      };
+      if (!response.ok) throw new Error(value.error || "google_bulk_inspection_failed");
+      const successful = (value.results || []).filter((item) => item.success && item.result);
+      setUrlInspections((current) => ({
+        ...current,
+        ...Object.fromEntries(successful.map((item) => [item.inspectionUrl, item.result as UrlInspectionResult])),
+      }));
+      const failed = (value.results || []).filter((item) => !item.success);
+      setInspectionError(failed.length ? `${successful.length} inspected; ${failed.length} could not be inspected. ${failed[0].error || "Check property access and monthly quota."}` : "");
+      setSelectedInspectionUrls([]);
+      fetch("/api/google/usage", { credentials: "same-origin", cache: "no-store" }).then((result) => result.ok ? result.json() as Promise<PlanUsage> : null).then((usage) => { if (usage) setPlanUsage(usage); }).catch(() => {});
+    } catch {
+      setInspectionError("Bulk URL Inspection could not be completed. Check the selected property and monthly allowance.");
     } finally {
       setInspectingUrl("");
     }
@@ -462,7 +496,7 @@ export default function AuthPage() {
                   <div className="integration-source">
                     <b>Google Search Console</b>
                     <span>{googleStatus.searchConsoleProperties.length} properties discovered</span>
-                    <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); setReport(null); setUrlInspections({}); setInspectionError(""); }}>
+                    <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); setReport(null); setUrlInspections({}); setSelectedInspectionUrls([]); setInspectionError(""); }}>
                       <option value="">Select a Search Console property</option>
                       {googleStatus.searchConsoleProperties.map((property) => {
                         const id = property.external_id || property.propertyId || "";
@@ -560,7 +594,8 @@ export default function AuthPage() {
                           </select>
                         </div>
                         {activePlan.features.urlInspection ? <small>Inspect URL checks Google's indexed version only; it does not test the live page or request indexing. Each inspection uses your monthly URL Inspection allowance.</small> : <div className="plan-locked-feature"><b>Developer feature · Google URL Inspection</b><span>Inspect Google's indexed version for individual pages. Developer includes 25 inspections/month; Pro includes 500.</span></div>}
-                        {sortedPages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th>{activePlan.features.urlInspection && <th>Google index</th>}</tr></thead><tbody>{sortedPages.slice(0, 25).map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td>{activePlan.features.urlInspection && <td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td>}</tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
+                        {activePlan.features.bulkUrlInspection && <div className="bulk-inspection-controls"><button className="report-export-button" type="button" onClick={inspectSelectedUrls} disabled={!selectedInspectionUrls.length || Boolean(inspectingUrl)}>Inspect selected ({selectedInspectionUrls.length}/20)</button><small>Pro bulk mode · up to 20 URLs per batch · processed sequentially to respect Google's API quota.</small></div>}
+                        {sortedPages.length ? <div className="integration-table-wrap"><table><thead><tr>{activePlan.features.bulkUrlInspection && <th>Select</th>}<th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th>{activePlan.features.urlInspection && <th>Google index</th>}</tr></thead><tbody>{sortedPages.slice(0, 25).map((item) => <tr key={item.name}>{activePlan.features.bulkUrlInspection && <td><input type="checkbox" aria-label={`Select ${item.name} for bulk URL inspection`} checked={selectedInspectionUrls.includes(item.name)} disabled={!selectedInspectionUrls.includes(item.name) && selectedInspectionUrls.length >= 20} onChange={(event) => setSelectedInspectionUrls((current) => event.target.checked ? [...current, item.name] : current.filter((value) => value !== item.name))} /></td>}<td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td>{activePlan.features.urlInspection && <td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td>}</tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
                         {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
                         {Object.entries(urlInspections).map(([url, result]) => (
                           <article className="url-inspection-result" key={url}>
