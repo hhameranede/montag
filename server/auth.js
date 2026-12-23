@@ -96,6 +96,14 @@ function json(data, status = 200, headers = {}) {
   });
 }
 
+function redirectToApp(request, error, clearState = false) {
+  const target = new URL("/app", request.url);
+  if (error) target.searchParams.set("google", error);
+  const headers = new Headers({ Location: target.toString(), "Cache-Control": "no-store" });
+  if (clearState) headers.append("Set-Cookie", clearOAuthStateCookie());
+  return new Response(null, { status: 302, headers });
+}
+
 function redirectToLogin(request, error, clearState = false) {
   const target = new URL("/login", request.url);
   if (error) target.searchParams.set("error", error);
@@ -209,9 +217,12 @@ async function validateGoogleIdToken(idToken, clientId, expectedNonceHash) {
   return claims;
 }
 
-async function beginGoogleLogin(request, env) {
-  if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
+async function beginGoogleOAuth(request, env, purpose, userId = null) {
+  if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI) {
     return redirectToLogin(request, "not_configured");
+  }
+  if (purpose === "connect" && (!userId || !env.GOOGLE_TOKEN_ENCRYPTION_KEY)) {
+    return redirectToApp(request, "google_token_encryption_not_configured");
   }
 
   const requestOrigin = new URL(request.url).origin;
@@ -219,9 +230,11 @@ async function beginGoogleLogin(request, env) {
   try {
     redirectOrigin = new URL(env.GOOGLE_REDIRECT_URI).origin;
   } catch {
-    return redirectToLogin(request, "not_configured");
+    return purpose === "connect" ? redirectToApp(request, "not_configured") : redirectToLogin(request, "not_configured");
   }
-  if (requestOrigin !== redirectOrigin) return redirectToLogin(request, "invalid_origin");
+  if (requestOrigin !== redirectOrigin) {
+    return purpose === "connect" ? redirectToApp(request, "invalid_origin") : redirectToLogin(request, "invalid_origin");
+  }
 
   const state = randomToken(32);
   const nonce = randomToken(32);
@@ -230,60 +243,91 @@ async function beginGoogleLogin(request, env) {
   const now = Date.now();
 
   await env.DB.prepare(
-    `INSERT INTO oauth_login_states (state_hash, nonce_hash, code_verifier, created_at, expires_at)
-     VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO oauth_login_states (state_hash, nonce_hash, code_verifier, purpose, user_id, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
     await sha256Hex(state),
     await sha256Hex(nonce),
     codeVerifier,
+    purpose,
+    userId,
     new Date(now).toISOString(),
     now + OAUTH_STATE_TTL_MS,
   ).run();
 
+  const scopes = ["openid", "email", "profile"];
+  if (purpose === "connect") scopes.push(
+    "https://www.googleapis.com/auth/webmasters.readonly",
+    "https://www.googleapis.com/auth/analytics.readonly",
+  );
+
   const authorizationUrl = new URL(GOOGLE_AUTH_ENDPOINT);
-  authorizationUrl.search = new URLSearchParams({
+  const parameters = {
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: env.GOOGLE_REDIRECT_URI,
     response_type: "code",
-    scope: "openid email profile https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/analytics.readonly",
-    access_type: "offline",
-    include_granted_scopes: "true",
+    scope: scopes.join(" "),
     state,
     nonce,
     code_challenge: challenge,
     code_challenge_method: "S256",
-    prompt: "consent select_account",
-  }).toString();
+  };
+  if (purpose === "connect") {
+    parameters.access_type = "offline";
+    parameters.include_granted_scopes = "true";
+    parameters.prompt = "consent select_account";
+  } else {
+    parameters.prompt = "select_account";
+  }
+  authorizationUrl.search = new URLSearchParams(parameters).toString();
 
-  const headers = new Headers({
-    Location: authorizationUrl.toString(),
-    "Cache-Control": "no-store",
-  });
+  const headers = new Headers({ Location: authorizationUrl.toString(), "Cache-Control": "no-store" });
   headers.append("Set-Cookie", createOAuthStateCookie(state));
   return new Response(null, { status: 302, headers });
 }
 
+async function beginGoogleLogin(request, env) {
+  return beginGoogleOAuth(request, env, "login");
+}
+
+async function beginGoogleConnect(request, env, session) {
+  return beginGoogleOAuth(request, env, "connect", session.user.id);
+}
+
 async function completeGoogleLogin(request, env) {
-  if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
+  if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI) {
     return redirectToLogin(request, "not_configured", true);
   }
 
   const url = new URL(request.url);
-  if (url.searchParams.has("error")) return redirectToLogin(request, "google_denied", true);
+  if (url.searchParams.has("error")) {
+    const session = await readSession(request, env);
+    return session
+      ? redirectToApp(request, "google_denied", true)
+      : redirectToLogin(request, "google_denied", true);
+  }
 
   const state = url.searchParams.get("state");
   const code = url.searchParams.get("code");
   const stateCookie = parseCookies(request.headers.get("Cookie") || "")[OAUTH_STATE_COOKIE];
   if (!state || !code || !stateCookie || !constantTimeEqual(state, stateCookie)) {
-    return redirectToLogin(request, "invalid_state", true);
+    const session = await readSession(request, env);
+    return session
+      ? redirectToApp(request, "invalid_state", true)
+      : redirectToLogin(request, "invalid_state", true);
   }
 
   const stateHash = await sha256Hex(state);
   const now = Date.now();
   const pending = await env.DB.prepare(
-    "SELECT state_hash, nonce_hash, code_verifier FROM oauth_login_states WHERE state_hash = ? AND expires_at > ? LIMIT 1",
+    "SELECT state_hash, nonce_hash, code_verifier, purpose, user_id FROM oauth_login_states WHERE state_hash = ? AND expires_at > ? LIMIT 1",
   ).bind(stateHash, now).first();
-  if (!pending) return redirectToLogin(request, "invalid_state", true);
+  if (!pending) {
+    const session = await readSession(request, env);
+    return session
+      ? redirectToApp(request, "invalid_state", true)
+      : redirectToLogin(request, "invalid_state", true);
+  }
 
   await env.DB.prepare("DELETE FROM oauth_login_states WHERE state_hash = ?").bind(stateHash).run();
 
@@ -304,11 +348,23 @@ async function completeGoogleLogin(request, env) {
 
     const tokenPayload = await tokenResponse.json();
     if (typeof tokenPayload.id_token !== "string") throw new Error("missing_google_id_token");
-
     const claims = await validateGoogleIdToken(tokenPayload.id_token, env.GOOGLE_CLIENT_ID, pending.nonce_hash);
+
+    if (pending.purpose === "connect") {
+      if (!pending.user_id || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
+        return redirectToApp(request, "google_token_encryption_not_configured", true);
+      }
+      const user = await env.DB.prepare("SELECT id, google_sub FROM users WHERE id = ? LIMIT 1")
+        .bind(pending.user_id).first();
+      if (!user || user.google_sub !== claims.sub) {
+        return redirectToApp(request, "google_account_mismatch", true);
+      }
+      await saveGoogleOAuthConnection(env, user.id, tokenPayload);
+      return redirectToApp(request, "google_connected", true);
+    }
+
     const nowIso = new Date().toISOString();
     const userId = crypto.randomUUID();
-
     await env.DB.prepare(
       `INSERT INTO users (id, google_sub, email, email_verified, display_name, avatar_url, created_at, updated_at)
        VALUES (?, ?, ?, 1, ?, ?, ?, ?)
@@ -332,8 +388,6 @@ async function completeGoogleLogin(request, env) {
       .bind(claims.sub).first();
     if (!user?.id) throw new Error("user_persistence_failed");
 
-    await saveGoogleOAuthConnection(env, user.id, tokenPayload);
-
     const membership = await env.DB.prepare(
       "SELECT workspace_id FROM workspace_memberships WHERE user_id = ? LIMIT 1",
     ).bind(user.id).first();
@@ -356,22 +410,23 @@ async function completeGoogleLogin(request, env) {
       "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
     ).bind(sessionHash, user.id, nowIso, expiresAt, nowIso).run();
 
-    const headers = new Headers({
-      Location: new URL("/app", request.url).toString(),
-      "Cache-Control": "no-store",
-    });
+    const headers = new Headers({ Location: new URL("/app", request.url).toString(), "Cache-Control": "no-store" });
     headers.append("Set-Cookie", createSessionCookie(sessionToken));
     headers.append("Set-Cookie", clearOAuthStateCookie());
     return new Response(null, { status: 302, headers });
   } catch (error) {
     const code = error instanceof Error ? error.message : "authentication_failed";
-    const safeCodes = new Set([
-      "google_required_scopes_missing",
-      "google_refresh_token_missing",
-      "google_token_encryption_not_configured",
-      "invalid_google_token_encryption_key",
-    ]);
-    return redirectToLogin(request, safeCodes.has(code) ? code : "authentication_failed", true);
+    if (pending.purpose === "connect") {
+      const safeCodes = new Set([
+        "google_required_scopes_missing",
+        "google_refresh_token_missing",
+        "google_token_encryption_not_configured",
+        "invalid_google_token_encryption_key",
+        "google_account_mismatch",
+      ]);
+      return redirectToApp(request, safeCodes.has(code) ? code : "google_connect_failed", true);
+    }
+    return redirectToLogin(request, "authentication_failed", true);
   }
 }
 
@@ -381,7 +436,7 @@ async function currentUser(request, env) {
   if (!session) {
     return json({
       authenticated: false,
-      setupRequired: !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI || !env.GOOGLE_TOKEN_ENCRYPTION_KEY,
+      setupRequired: !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI,
     });
   }
 
@@ -409,6 +464,12 @@ export async function handleAuthRequest(request, env) {
   if (path === "/api/auth/logout" && request.method === "POST") return logout(request, env);
   if (path === "/api/auth/google/start" && request.method === "GET") return beginGoogleLogin(request, env);
   if (path === "/api/auth/google/callback" && request.method === "GET") return completeGoogleLogin(request, env);
+
+  if (path === "/api/google/connect/start" && request.method === "GET") {
+    const session = await readSession(request, env);
+    if (!session) return json({ error: "unauthorized" }, 401);
+    return beginGoogleConnect(request, env, session);
+  }
 
   if (path.startsWith("/api/google/")) {
     const session = await readSession(request, env);
