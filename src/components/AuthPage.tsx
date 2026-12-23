@@ -3,10 +3,39 @@ import { ArrowIcon, Brand, CheckIcon, GridIcon } from "./Brand";
 import { buildDailyTrend } from "../lib/daily-trends.js";
 import { buildCsv } from "../lib/report-export.js";
 
+type PlanEntitlements = {
+  key: "free" | "developer" | "pro";
+  name: string;
+  maxReportDays: number;
+  limits: {
+    queryRows: number;
+    pageRows: number;
+    queryPageRows: number;
+    reportsPerMonth: number;
+    urlInspectionsPerMonth: number;
+  };
+  features: {
+    seoOpportunities: boolean;
+    keywordCannibalization: boolean;
+    contentDecay: boolean;
+    queryDecay: boolean;
+    csvExport: boolean;
+    urlInspection: boolean;
+    searchIntent: boolean;
+    countryDeviceBreakdown: boolean;
+  };
+};
+type PlanUsage = {
+  plan: PlanEntitlements;
+  usage: {
+    reports: { used: number; limit: number; remaining: number; resetsAt: string };
+    urlInspections: { used: number; limit: number; remaining: number; resetsAt: string };
+  };
+};
 type AuthState = {
   authenticated: boolean;
   setupRequired?: boolean;
-  user?: { id: string; email: string; name: string; picture: string | null; freeGrantEligible?: boolean };
+  user?: { id: string; email: string; name: string; picture: string | null; freeGrantEligible?: boolean; plan?: PlanEntitlements };
   workspaces?: Array<{ id: string; name: string; slug: string; role: string }>;
 };
 
@@ -85,6 +114,8 @@ type GoogleReport = {
     queries: GoogleSearchBreakdown[];
     pages: GoogleSearchBreakdown[];
     daily: Array<{ date: string; clicks: number; impressions: number; ctr: number; position: number }>;
+    countryBreakdown: GoogleSearchBreakdown[];
+    deviceBreakdown: GoogleSearchBreakdown[];
   };
   analytics: {
     sessions: number;
@@ -105,6 +136,9 @@ type GoogleReport = {
     findings: QueryDecayFinding[];
     coverageNote: string;
   };
+  intentGroups: Array<{ intent: string; queryCount: number; clicks: number; impressions: number; averagePosition: number; examples: string[] }>;
+  plan: PlanEntitlements;
+  usage: { reports: { used: number; limit: number; remaining: number; resetsAt: string } | null };
 };
 
 export default function AuthPage() {
@@ -116,6 +150,7 @@ export default function AuthPage() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(null);
+  const [planUsage, setPlanUsage] = useState<PlanUsage | null>(null);
   const [discovering, setDiscovering] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [selectedSite, setSelectedSite] = useState("");
@@ -151,6 +186,13 @@ export default function AuthPage() {
   useEffect(() => {
     if (!auth?.authenticated) return;
     let active = true;
+    fetch("/api/google/usage", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("plan_usage_unavailable");
+        return response.json() as Promise<PlanUsage>;
+      })
+      .then((value) => { if (active) setPlanUsage(value); })
+      .catch(() => { if (active) setPlanUsage(null); });
     fetch("/api/google/status", { credentials: "same-origin", cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("google_status_unavailable");
