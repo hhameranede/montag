@@ -217,7 +217,8 @@ export async function discoverGoogleProperties(env, userId) {
   return { searchConsoleProperties, analyticsProperties, discoveredAt: now };
 }
 
-export async function inspectGoogleUrl(env, userId, { siteUrl, inspectionUrl }) {
+export async function inspectGoogleUrl(env, userId, params = {}) {
+  const { siteUrl, inspectionUrl } = params && typeof params === "object" ? params : {};
   if (typeof siteUrl !== "string" || !siteUrl || typeof inspectionUrl !== "string" || inspectionUrl.length > 2048) {
     throw new Error("invalid_inspection_request");
   }
