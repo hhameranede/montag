@@ -1,6 +1,7 @@
 import { generateSeoOpportunities } from "./seo-opportunities.js";
 import { detectKeywordCannibalization } from "./keyword-cannibalization.js";
 import { detectSearchPerformanceDeclines } from "./search-performance-decline.js";
+import { detectSearchQueryDeclines } from "./search-query-decline.js";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
@@ -306,7 +307,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     startDate: previousStart.toISOString().slice(0, 10),
     endDate: previousEnd.toISOString().slice(0, 10),
   };
-  const [searchConsole, queryReport, pageReport, previousPageReport, queryPageReport, analytics] = await Promise.all([
+  const [searchConsole, queryReport, previousQueryReport, pageReport, previousPageReport, queryPageReport, analytics] = await Promise.all([
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -316,6 +317,11 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ startDate, endDate, dimensions: ["query"], rowLimit: 25 }),
+    }),
+    fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...previousRange, dimensions: ["query"], rowLimit: 25 }),
     }),
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
@@ -402,6 +408,11 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       previousRange,
       findings: detectSearchPerformanceDeclines(pageReport.rows, previousPageReport.rows),
       coverageNote: "Only URLs present in both returned Search Console page datasets are compared; this is not a complete site-wide audit.",
+    },
+    queryDecay: {
+      previousRange,
+      findings: detectSearchQueryDeclines(queryReport.rows, previousQueryReport.rows),
+      coverageNote: "Only queries present in both bounded top-query datasets are compared; this is not a complete query inventory.",
     },
   };
 }
