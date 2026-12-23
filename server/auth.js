@@ -351,6 +351,10 @@ async function completeGoogleLogin(request, env) {
     const claims = await validateGoogleIdToken(tokenPayload.id_token, env.GOOGLE_CLIENT_ID, pending.nonce_hash);
 
     if (pending.purpose === "connect") {
+      const session = await readSession(request, env);
+      if (!session || session.user.id !== pending.user_id) {
+        return redirectToLogin(request, "authentication_failed", true);
+      }
       if (!pending.user_id || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
         return redirectToApp(request, "google_token_encryption_not_configured", true);
       }
