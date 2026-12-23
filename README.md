@@ -39,7 +39,7 @@ npx wrangler dev
 
 - Production Worker and D1 are provisioned; the current production deployment and OAuth runtime secret inventory are tracked in the canonical OrgaRank Notion project page.
 - Account/workspace authentication and the combined Search Console + GA4 data integration are implemented.
-- The public landing-page dashboard is still an illustrative preview; a complete customer-facing analytics workspace, query/page reports, opportunity engine, and onboarding polish remain launch work.
+- The public landing-page dashboard is still an illustrative preview. The authenticated workspace supports Search Console and GA4 summary metrics plus top query/page breakdowns; full reporting, filtering, history, property matching, opportunity workflows, and onboarding polish remain launch work.
 - Google OAuth is currently subject to the Google Cloud consent-screen publishing/verification state. Identity sign-in must remain separate from the optional sensitive analytics scopes.
 - The public OAuth connection must not be described as fully available until an outside-tester account completes the end-to-end consent, property discovery, and report flow.
 
