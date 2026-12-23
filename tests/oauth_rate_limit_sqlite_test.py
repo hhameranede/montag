@@ -11,7 +11,7 @@ MIGRATION = ROOT / "migrations/0006_oauth_start_rate_limits.sql"
 
 def extract_rate_limit_sql():
     match = re.search(
-        r"env\.DB\.prepare\(\s*`(?P<sql>\s*INSERT INTO oauth_start_rate_limits.*?RETURNING request_count)`\s*\)\s*\.bind",
+        r"env\.DB\.prepare\(\s*`(?P<sql>\s*INSERT INTO oauth_start_rate_limits.*?RETURNING request_count)`\s*,?\s*\)\s*\.bind",
         AUTH_SOURCE,
         re.DOTALL,
     )
