@@ -1,4 +1,5 @@
-import { ArrowIcon, Brand, CheckIcon, GridIcon, PulseIcon, SearchIcon, SparkIcon } from "./components/Brand";\nimport AuthPage from "./components/AuthPage";
+import { ArrowIcon, Brand, CheckIcon, GridIcon, PulseIcon, SearchIcon, SparkIcon } from "./components/Brand";
+import AuthPage from "./components/AuthPage";
 import { chartPoints, previewMetrics, previewOpportunities } from "./data/preview";
 
 function DashboardPreview() {
