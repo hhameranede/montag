@@ -48,6 +48,21 @@ type ContentDecayFinding = {
   reason: string;
   recommendation: string;
 };
+type UrlInspectionResult = {
+  inspectionUrl: string;
+  inspectionResultLink: string | null;
+  indexStatus: {
+    verdict: string;
+    coverageState: string | null;
+    robotsTxtState: string | null;
+    indexingState: string | null;
+    pageFetchState: string | null;
+    googleCanonical: string | null;
+    userCanonical: string | null;
+    lastCrawlTime: string | null;
+  };
+  richResultsVerdict: string | null;
+};
 type GoogleReport = {
   range: { startDate: string; endDate: string };
   searchConsole: {
@@ -84,6 +99,9 @@ export default function AuthPage() {
   const [report, setReport] = useState<GoogleReport | null>(null);
   const [loadingReport, setLoadingReport] = useState(false);
   const [reportWindow, setReportWindow] = useState("28");
+  const [inspectingUrl, setInspectingUrl] = useState("");
+  const [urlInspections, setUrlInspections] = useState<Record<string, UrlInspectionResult>>({});
+  const [inspectionError, setInspectionError] = useState("");
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
   const googleNotice = params.get("google");
@@ -146,6 +164,27 @@ export default function AuthPage() {
       setGoogleStatus((current) => current ? { ...current, error: "Could not load live analytics. Confirm both APIs are enabled and the selected properties are accessible." } : null);
     } finally {
       setLoadingReport(false);
+    }
+  }
+
+  async function inspectUrl(url: string) {
+    if (!selectedSite || !url) return;
+    setInspectingUrl(url);
+    setInspectionError("");
+    try {
+      const response = await fetch("/api/google/inspect-url", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ siteUrl: selectedSite, inspectionUrl: url }),
+      });
+      const value = await response.json() as UrlInspectionResult & { error?: string };
+      if (!response.ok) throw new Error(value.error || "google_url_inspection_failed");
+      setUrlInspections((current) => ({ ...current, [url]: value }));
+    } catch (error) {
+      setInspectionError(error instanceof Error ? error.message : "Google URL inspection failed.");
+    } finally {
+      setInspectingUrl("");
     }
   }
 
