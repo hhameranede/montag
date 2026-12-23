@@ -19,7 +19,7 @@ const PLAN_DEFINITIONS = {
       bulkUrlInspection: false,
       searchIntent: false,
       countryDeviceBreakdown: false,
-      technicalSeoAudit: true,
+      technicalSeoAudit: false,
     },
   },
   developer: {
@@ -42,6 +42,7 @@ const PLAN_DEFINITIONS = {
       bulkUrlInspection: false,
       searchIntent: false,
       countryDeviceBreakdown: false,
+      technicalSeoAudit: true,
     },
   },
   pro: {
@@ -82,6 +83,7 @@ export function getPlanEntitlements(value) {
       queryPageRows: definition.queryPageRows,
       reportsPerMonth: definition.reportsPerMonth,
       urlInspectionsPerMonth: definition.urlInspectionsPerMonth,
+      sitemapAuditsPerMonth: definition.sitemapAuditsPerMonth,
     },
     features: { ...definition.features },
   };
