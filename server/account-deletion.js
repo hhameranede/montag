@@ -55,7 +55,7 @@ export async function ensureFreeGrantClaim(env, googleSub, nowIso = new Date().t
     `INSERT OR IGNORE INTO free_grant_claims
        (google_sub_hash, first_seen_at, free_grant_claimed_at, account_deleted_at, retention_expires_at)
      VALUES (?, ?, NULL, NULL, NULL)`,
-  ).bind(hash, nowIsoValue, nowIsoValue).run();
+  ).bind(hash, nowIsoValue).run();
 
   const claim = await env.DB.prepare(
     "SELECT free_grant_claimed_at, account_deleted_at, retention_expires_at FROM free_grant_claims WHERE google_sub_hash = ? LIMIT 1",
