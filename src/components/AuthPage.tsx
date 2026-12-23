@@ -16,6 +16,11 @@ type GoogleStatus = {
   analyticsProperties: GoogleProperty[];
   error?: string;
 };
+type GoogleReport = {
+  range: { startDate: string; endDate: string };
+  searchConsole: { clicks: number; impressions: number; ctr: number; averagePosition: number };
+  analytics: { sessions: number; users: number; engagementRate: number; conversions: number };
+};
 
 export default function AuthPage() {
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -24,6 +29,10 @@ export default function AuthPage() {
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(null);
   const [discovering, setDiscovering] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [selectedSite, setSelectedSite] = useState("");
+  const [selectedAnalytics, setSelectedAnalytics] = useState("");
+  const [report, setReport] = useState<GoogleReport | null>(null);
+  const [loadingReport, setLoadingReport] = useState(false);
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
 
@@ -52,6 +61,30 @@ export default function AuthPage() {
       .catch(() => { if (active) setGoogleStatus({ connected: false, searchConsoleProperties: [], analyticsProperties: [], error: "Google connection status is unavailable." }); });
     return () => { active = false; };
   }, [auth?.authenticated]);
+
+  useEffect(() => {
+    if (!googleStatus?.connected) return;
+    const firstSite = googleStatus.searchConsoleProperties[0];
+    const firstAnalytics = googleStatus.analyticsProperties[0];
+    if (!selectedSite && firstSite) setSelectedSite(firstSite.external_id || firstSite.propertyId || "");
+    if (!selectedAnalytics && firstAnalytics) setSelectedAnalytics(firstAnalytics.external_id || firstAnalytics.propertyId || "");
+  }, [googleStatus, selectedSite, selectedAnalytics]);
+
+  async function loadReport() {
+    if (!selectedSite || !selectedAnalytics) return;
+    setLoadingReport(true);
+    try {
+      const query = new URLSearchParams({ site: selectedSite, property: selectedAnalytics });
+      const response = await fetch(`/api/google/report?${query.toString()}`, { credentials: "same-origin", cache: "no-store" });
+      const value = await response.json() as GoogleReport & { error?: string };
+      if (!response.ok) throw new Error(value.error || "google_report_failed");
+      setReport(value);
+    } catch {
+      setGoogleStatus((current) => current ? { ...current, error: "Could not load live analytics. Confirm both APIs are enabled and the selected properties are accessible." } : null);
+    } finally {
+      setLoadingReport(false);
+    }
+  }
 
   async function discoverProperties() {
     setDiscovering(true);
@@ -146,16 +179,34 @@ export default function AuthPage() {
                   <div className="integration-source">
                     <b>Google Search Console</b>
                     <span>{googleStatus.searchConsoleProperties.length} properties discovered</span>
-                    {googleStatus.searchConsoleProperties.slice(0, 4).map((property) => <small key={property.external_id || property.propertyId}>{property.display_name || property.displayName} · {property.permission_level || property.permissionLevel}</small>)}
+                    <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); setReport(null); }}>
+                      <option value="">Select a Search Console property</option>
+                      {googleStatus.searchConsoleProperties.map((property) => {
+                        const id = property.external_id || property.propertyId || "";
+                        return <option key={id} value={id}>{property.display_name || property.displayName || id}</option>;
+                      })}
+                    </select>
                   </div>
                   <div className="integration-source">
                     <b>Google Analytics 4</b>
                     <span>{googleStatus.analyticsProperties.length} properties discovered</span>
-                    {googleStatus.analyticsProperties.slice(0, 4).map((property) => <small key={property.external_id || property.propertyId}>{property.display_name || property.displayName} · ID {property.external_id || property.propertyId}</small>)}
+                    <select aria-label="Select Google Analytics 4 property" value={selectedAnalytics} onChange={(event) => { setSelectedAnalytics(event.target.value); setReport(null); }}>
+                      <option value="">Select a GA4 property</option>
+                      {googleStatus.analyticsProperties.map((property) => {
+                        const id = property.external_id || property.propertyId || "";
+                        return <option key={id} value={id}>{property.display_name || property.displayName || id} · {id}</option>;
+                      })}
+                    </select>
                   </div>
+                  <button className="auth-secondary integration-report-button" type="button" onClick={loadReport} disabled={loadingReport || !selectedSite || !selectedAnalytics}>{loadingReport ? "Loading analytics…" : "Load live analytics · last 28 days"}</button>
+                  {report && <div className="integration-report">
+                    <div><b>Search Console</b><span>{report.searchConsole.clicks.toLocaleString()} clicks</span><small>{report.searchConsole.impressions.toLocaleString()} impressions · {(report.searchConsole.ctr * 100).toFixed(1)}% CTR · position {report.searchConsole.averagePosition.toFixed(1)}</small></div>
+                    <div><b>Google Analytics 4</b><span>{report.analytics.sessions.toLocaleString()} sessions</span><small>{report.analytics.users.toLocaleString()} users · {(report.analytics.engagementRate * 100).toFixed(1)}% engagement · {report.analytics.conversions.toLocaleString()} conversions</small></div>
+                    <small>Reporting period: {report.range.startDate} – {report.range.endDate}</small>
+                  </div>}
                   {googleStatus.error && <p className="integration-error">{googleStatus.error}</p>}
                   <div className="integration-actions">
-                    <button className="auth-secondary" type="button" onClick={discoverProperties} disabled={discovering}>{discovering ? "Discovering…" : "Discover properties"}</button>
+                    <button className="auth-secondary" type="button" onClick={discoverProperties} disabled={discovering}>{discovering ? "Discovering…" : "Refresh properties"}</button>
                     <button className="auth-secondary" type="button" onClick={disconnectGoogle} disabled={disconnecting}>{disconnecting ? "Disconnecting…" : "Disconnect Google"}</button>
                   </div>
                 </>
