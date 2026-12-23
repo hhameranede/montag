@@ -46,7 +46,7 @@ jobs:
           db.execute("PRAGMA foreign_keys = ON")
           for migration in sorted(Path("migrations").glob("*.sql")):
               db.executescript(migration.read_text())
-          expected = {"users", "workspaces", "workspace_memberships", "sessions", "oauth_login_states", "google_oauth_connections", "google_properties"}
+          expected = {"users", "workspaces", "workspace_memberships", "sessions", "oauth_login_states", "google_oauth_connections", "google_properties", "free_grant_claims"}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
           assert expected.issubset(actual), f"Missing tables: {expected - actual}"
           violations = db.execute("PRAGMA foreign_key_check").fetchall()
