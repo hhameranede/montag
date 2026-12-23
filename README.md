@@ -2,28 +2,45 @@
 
 **Organic Search Intelligence**
 
-OrgaRank is an independent SEO SaaS platform focused on turning customer-authorized organic search data into explainable opportunities and practical next steps.
+OrgaRank turns a customer's own organic-search data into explainable opportunities and practical next steps.
 
-## Product direction
+## Product boundary
 
-The first release is centered on Google Search Console data: search performance, query/page analysis, CTR opportunities, changes over time, and actionable recommendations. The product will expand into a broader SEO intelligence workspace over time.
+The first release focuses on Google Search Console: search performance, query and page analysis, CTR opportunities, changes over time, and evidence-backed recommendations.
 
-OrgaRank is not a browser automation, scraping, or general website-crawling service. Insights must be grounded in authorized source data; sample values and mock UI must never be presented as live customer metrics.
+OrgaRank is not a browser automation, scraping, or general website-crawling product. Do not present preview/sample values as customer metrics, and do not claim competitor keyword volumes or rankings without a licensed, verified source.
 
-## Repository status
+## Stack
 
-This repository is the implementation home for the OrgaRank project. Initial foundation work is being developed on an isolated feature branch. See the project hub in Notion for the product scope, architecture decisions, milestones, and operating constraints.
-
-## Planned foundation
-
-- React + TypeScript + Vite frontend
-- Cloudflare Pages hosting
-- Cloudflare Workers API
+- React 19 + TypeScript 7 + Vite 8
+- Cloudflare Pages for the static frontend
+- Cloudflare Workers for the API
 - Cloudflare D1 for tenant-aware application data
-- Cloudflare Queues and scheduled Workers for ingestion jobs
+- Cloudflare Queues and scheduled Workers for background ingestion
 
-The backend integrations and OAuth flows are not yet implemented. Do not treat the marketing preview as a functioning connected product.
+OAuth, customer accounts, live Search Console ingestion, and the production API are not implemented in this foundation preview.
 
 ## Local development
 
-The exact development and validation commands will be documented after the application scaffold is added.
+Requirements: Node.js 22.12 or newer and npm.
+
+```bash
+npm install
+npm run dev
+```
+
+## Validation
+
+```bash
+npm run check
+```
+
+The check command runs TypeScript validation and a production Vite build.
+
+## Project links
+
+- Website domain: https://orgarank.tech
+- Repository: https://github.com/hhameranede/montag
+- Project hub: OrgaRank — Organic Search Intelligence in the connected Notion workspace
+
+All sample metrics in the landing-page product preview are illustrative only.
