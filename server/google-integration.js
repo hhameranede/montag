@@ -1,5 +1,6 @@
 import { generateSeoOpportunities } from "./seo-opportunities.js";
 import { detectKeywordCannibalization } from "./keyword-cannibalization.js";
+import { detectSearchPerformanceDeclines } from "./search-performance-decline.js";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
@@ -230,7 +231,15 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
 
   const accessToken = await getAccessToken(env, userId);
   const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
-  const [searchConsole, queryReport, pageReport, queryPageReport, analytics] = await Promise.all([
+  const periodDays = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000) + 1;
+  const previousEnd = new Date(Date.parse(`${startDate}T00:00:00Z`) - 86_400_000);
+  const previousStart = new Date(previousEnd);
+  previousStart.setUTCDate(previousStart.getUTCDate() - periodDays + 1);
+  const previousRange = {
+    startDate: previousStart.toISOString().slice(0, 10),
+    endDate: previousEnd.toISOString().slice(0, 10),
+  };
+  const [searchConsole, queryReport, pageReport, queryPageReport, previousPageReport, analytics] = await Promise.all([
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -244,7 +253,12 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: 25 }),
+      body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: 25000 }),
+    }),
+    fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...previousRange, dimensions: ["page"], rowLimit: 25000 }),
     }),
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
@@ -289,7 +303,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       ctr: impressions ? clicks / impressions : 0,
       averagePosition: impressions ? weightedPosition / impressions : 0,
       queries: toSearchBreakdown(queryReport.rows),
-      pages: toSearchBreakdown(pageReport.rows),
+      pages: toSearchBreakdown(pageReport.rows).slice(0, 25),
       daily: searchRows.map((row) => ({
         date: row.keys?.[0] || "",
         clicks: Number(row.clicks || 0),
@@ -317,6 +331,11 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       overallCtr: impressions ? clicks / impressions : 0,
     }),
     cannibalization: detectKeywordCannibalization(queryPageReport.rows),
+    contentDecay: {
+      previousRange,
+      findings: detectSearchPerformanceDeclines(pageReport.rows, previousPageReport.rows),
+      coverageNote: "Only URLs present in both returned Search Console page datasets are compared; this is not a complete site-wide audit.",
+    },
   };
 }
 
