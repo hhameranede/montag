@@ -439,7 +439,6 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     },
     intentGroups: entitlements.features.searchIntent ? classifySearchIntent(toSearchBreakdown(queryReport.rows)) : [],
   };
-  };
 }
 
 export async function handleGoogleIntegrationRequest(request, env, session) {
