@@ -11,7 +11,8 @@ This document describes the server-enforced Free, Developer and Pro capability t
 | Page rows returned to the app | 100 | 1,000 | 25,000 |
 | Query-to-page rows used for overlap analysis | Not available | 5,000 | 25,000 |
 | Report refreshes per UTC month | 30 | 300 | 2,000 |
-| Google URL inspections per UTC month | 0 | 25 (single URL) | 500, including Pro bulk batches of up to 20 URLs |
+| Google URL inspections per UTC month | 0 | 25 (single URL or audit samples) | 500, including bulk batches of up to 20 URLs |
+| Technical SEO audits per UTC month | 0 | 5 (up to 10 sampled URLs) | 30 (up to 20 sampled URLs) |
 | Core SEO opportunities | Yes | Yes | Yes |
 | Keyword cannibalization | — | Yes | Yes |
 | Content decay monitor | — | Yes | Yes |
@@ -19,17 +20,18 @@ This document describes the server-enforced Free, Developer and Pro capability t
 | CSV export | — | Yes | Yes |
 | Search intent grouping | — | — | Yes |
 | Country and device breakdown | — | — | Yes |
+| Sitemap health and indexability audit | — | Yes | Yes |
 | Bulk URL Inspection (up to 20 per batch) | — | — | Yes |
 
 ## Enforcement
 
 - Every account receives `users.plan = 'free'` by default through migration `0005_plan_entitlements.sql`.
 - The server resolves entitlements from the persisted plan; the browser cannot select or change a plan.
-- Report date range, returned row limits, optional Google API dimensions, advanced analysis, and URL Inspection are enforced by the Worker.
-- Monthly report refresh and URL Inspection counters use `plan_usage`, keyed by a one-way SHA-256 digest of the stable Google subject, feature, and UTC month start. The raw Google subject is not stored in this ledger. Counter increments use one conditional SQLite upsert with `RETURNING`, so concurrent requests cannot exceed the configured limit.
-- URL Inspection consumes quota only after the URL and authorized Search Console property pass local validation, immediately before the Google API request.
+- Report date range, returned row limits, optional Google API dimensions, advanced analysis, URL Inspection, and sitemap audit access are enforced by the Worker.
+- Monthly report refresh, URL Inspection, and technical audit counters use `plan_usage`, keyed by a one-way SHA-256 digest of the stable Google subject, feature, and UTC month start. The raw Google subject is not stored in this ledger. Counter increments use one conditional SQLite upsert with `RETURNING`, so concurrent requests cannot exceed the configured limit.
+- URL Inspection consumes quota only after the URL and authorized Search Console property pass local validation, immediately before the Google API request. Technical audits consume one audit allowance after property authorization; each sampled URL inspection also consumes the normal URL Inspection allowance.
 - Report quota is consumed after date and property authorization checks, before Google API work.
-- `GET /api/google/usage` exposes the current plan and monthly usage without revealing any billing credentials.
+- `GET /api/google/usage` exposes the current plan and monthly report, URL Inspection, and technical audit usage without revealing any billing credentials.
 - When an account is deleted, its quota counters are retained against the pseudonymous identity digest for up to 24 months so deleting and recreating an account does not immediately reset monthly allowances. The scheduled Worker removes expired deleted-account counters and active-account usage rows older than 24 months.
 
 ## Paid-plan provisioning status
