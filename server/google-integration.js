@@ -1,0 +1,355 @@
+const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
+const GSC_SITES_ENDPOINT = "https://www.googleapis.com/webmasters/v3/sites";
+const GA4_ACCOUNTS_ENDPOINT = "https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200";
+const REQUIRED_SCOPES = [
+  "https://www.googleapis.com/auth/webmasters.readonly",
+  "https://www.googleapis.com/auth/analytics.readonly",
+];
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function base64UrlEncode(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlDecode(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
+}
+
+export function parseGoogleScopes(value) {
+  return new Set(typeof value === "string" ? value.split(/\s+/).filter(Boolean) : []);
+}
+
+export function hasRequiredGoogleScopes(value) {
+  const scopes = parseGoogleScopes(value);
+  return REQUIRED_SCOPES.every((scope) => scopes.has(scope));
+}
+
+export function decodeTokenEncryptionKey(value) {
+  if (typeof value !== "string" || !value) throw new Error("google_token_encryption_not_configured");
+  const key = base64UrlDecode(value);
+  if (key.byteLength !== 32) throw new Error("invalid_google_token_encryption_key");
+  return key;
+}
+
+async function importEncryptionKey(value) {
+  return crypto.subtle.importKey("raw", decodeTokenEncryptionKey(value), "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+export async function encryptGoogleToken(value, encryptionKey) {
+  if (typeof value !== "string" || !value) throw new Error("invalid_google_token");
+  const key = await importEncryptionKey(encryptionKey);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoder.encode(value));
+  return `v1.${base64UrlEncode(iv)}.${base64UrlEncode(new Uint8Array(ciphertext))}`;
+}
+
+export async function decryptGoogleToken(value, encryptionKey) {
+  if (typeof value !== "string") throw new Error("invalid_encrypted_google_token");
+  const [version, encodedIv, encodedCiphertext] = value.split(".");
+  if (version !== "v1" || !encodedIv || !encodedCiphertext) throw new Error("unsupported_encrypted_google_token");
+  const key = await importEncryptionKey(encryptionKey);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: base64UrlDecode(encodedIv) },
+    key,
+    base64UrlDecode(encodedCiphertext),
+  );
+  return decoder.decode(plaintext);
+}
+
+function json(data, status = 200) {
+  return Response.json(data, {
+    status,
+    headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+  });
+}
+
+async function readConnection(env, userId) {
+  return env.DB.prepare(
+    `SELECT user_id, access_token_ciphertext, refresh_token_ciphertext, expires_at, scope, connected_at, updated_at
+       FROM google_oauth_connections WHERE user_id = ? LIMIT 1`,
+  ).bind(userId).first();
+}
+
+async function getAccessToken(env, userId) {
+  const connection = await readConnection(env, userId);
+  if (!connection) throw new Error("google_connection_missing");
+  if (!env.GOOGLE_TOKEN_ENCRYPTION_KEY) throw new Error("google_token_encryption_not_configured");
+
+  if (connection.expires_at > Date.now() + 60_000) {
+    return decryptGoogleToken(connection.access_token_ciphertext, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+  }
+
+  const refreshToken = await decryptGoogleToken(connection.refresh_token_ciphertext, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+  const response = await fetch(GOOGLE_TOKEN_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+    }),
+  });
+  if (!response.ok) throw new Error("google_token_refresh_failed");
+  const payload = await response.json();
+  if (typeof payload.access_token !== "string" || !payload.access_token) throw new Error("google_access_token_missing");
+
+  const encryptedAccessToken = await encryptGoogleToken(payload.access_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+  await env.DB.prepare(
+    "UPDATE google_oauth_connections SET access_token_ciphertext = ?, expires_at = ?, scope = ?, updated_at = ? WHERE user_id = ?",
+  ).bind(
+    encryptedAccessToken,
+    Date.now() + Math.max(60, Number(payload.expires_in) || 3600) * 1000,
+    typeof payload.scope === "string" ? payload.scope : connection.scope,
+    new Date().toISOString(),
+    userId,
+  ).run();
+  return payload.access_token;
+}
+
+export async function saveGoogleOAuthConnection(env, userId, tokenPayload) {
+  if (!env.GOOGLE_TOKEN_ENCRYPTION_KEY) throw new Error("google_token_encryption_not_configured");
+  if (!hasRequiredGoogleScopes(tokenPayload.scope)) throw new Error("google_required_scopes_missing");
+  if (typeof tokenPayload.access_token !== "string" || !tokenPayload.access_token) throw new Error("google_access_token_missing");
+
+  const previous = await readConnection(env, userId);
+  const refreshToken = typeof tokenPayload.refresh_token === "string" && tokenPayload.refresh_token
+    ? tokenPayload.refresh_token
+    : previous
+      ? await decryptGoogleToken(previous.refresh_token_ciphertext, env.GOOGLE_TOKEN_ENCRYPTION_KEY)
+      : null;
+  if (!refreshToken) throw new Error("google_refresh_token_missing");
+
+  const now = new Date().toISOString();
+  const accessCiphertext = await encryptGoogleToken(tokenPayload.access_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+  const refreshCiphertext = await encryptGoogleToken(refreshToken, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+  await env.DB.prepare(
+    `INSERT INTO google_oauth_connections
+       (user_id, access_token_ciphertext, refresh_token_ciphertext, expires_at, scope, connected_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET
+       access_token_ciphertext = excluded.access_token_ciphertext,
+       refresh_token_ciphertext = excluded.refresh_token_ciphertext,
+       expires_at = excluded.expires_at,
+       scope = excluded.scope,
+       updated_at = excluded.updated_at`,
+  ).bind(
+    userId,
+    accessCiphertext,
+    refreshCiphertext,
+    Date.now() + Math.max(60, Number(tokenPayload.expires_in) || 3600) * 1000,
+    tokenPayload.scope,
+    previous?.connected_at || now,
+    now,
+  ).run();
+}
+
+async function fetchGoogleJson(url, accessToken, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: { Authorization: `Bearer ${accessToken}`, ...(options.headers || {}) },
+  });
+  if (!response.ok) {
+    if (response.status === 401) throw new Error("google_access_denied");
+    throw new Error("google_property_discovery_failed");
+  }
+  return response.json();
+}
+
+export async function discoverGoogleProperties(env, userId) {
+  const accessToken = await getAccessToken(env, userId);
+  const [gsc, analytics] = await Promise.all([
+    fetchGoogleJson(GSC_SITES_ENDPOINT, accessToken),
+    fetchGoogleJson(GA4_ACCOUNTS_ENDPOINT, accessToken),
+  ]);
+
+  const searchConsoleProperties = (gsc.siteEntry || []).map((site) => ({
+    provider: "search_console",
+    propertyId: String(site.siteUrl || ""),
+    displayName: String(site.siteUrl || ""),
+    permissionLevel: String(site.permissionLevel || "unknown"),
+  })).filter((site) => site.propertyId);
+
+  const analyticsProperties = (analytics.accountSummaries || []).flatMap((account) =>
+    (account.propertySummaries || []).map((property) => ({
+      provider: "analytics",
+      propertyId: String(property.property || "").replace(/^properties\//, ""),
+      displayName: String(property.displayName || property.property || ""),
+      permissionLevel: "read",
+      accountName: String(account.displayName || ""),
+    })),
+  ).filter((property) => property.propertyId);
+
+  const now = new Date().toISOString();
+  const statements = [env.DB.prepare("DELETE FROM google_properties WHERE user_id = ?").bind(userId), ...[...searchConsoleProperties, ...analyticsProperties].map((property) =>
+    env.DB.prepare(
+      `INSERT INTO google_properties
+         (user_id, provider, external_id, display_name, permission_level, metadata_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, provider, external_id) DO UPDATE SET
+         display_name = excluded.display_name,
+         permission_level = excluded.permission_level,
+         metadata_json = excluded.metadata_json,
+         updated_at = excluded.updated_at`,
+    ).bind(
+      userId,
+      property.provider,
+      property.propertyId,
+      property.displayName,
+      property.permissionLevel,
+      JSON.stringify(property),
+      now,
+      now,
+    ),
+  )];
+  await env.DB.batch(statements);
+
+  return { searchConsoleProperties, analyticsProperties, discoveredAt: now };
+}
+
+export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
+    throw new Error("invalid_report_date_range");
+  }
+  const [site, property] = await Promise.all([
+    env.DB.prepare("SELECT external_id FROM google_properties WHERE user_id = ? AND provider = 'search_console' AND external_id = ? LIMIT 1")
+      .bind(userId, siteUrl).first(),
+    env.DB.prepare("SELECT external_id FROM google_properties WHERE user_id = ? AND provider = 'analytics' AND external_id = ? LIMIT 1")
+      .bind(userId, ga4PropertyId).first(),
+  ]);
+  if (!site || !property) throw new Error("google_property_not_authorized");
+
+  const accessToken = await getAccessToken(env, userId);
+  const [searchConsole, analytics] = await Promise.all([
+    fetchGoogleJson(`${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["date"], rowLimit: 25000 }),
+    }),
+    fetchGoogleJson(`https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(ga4PropertyId)}:runReport`, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dateRanges: [{ startDate, endDate }],
+        dimensions: [{ name: "date" }],
+        metrics: [{ name: "sessions" }, { name: "totalUsers" }, { name: "engagementRate" }, { name: "conversions" }],
+        limit: "10000",
+        metricAggregations: ["TOTAL"],
+      }),
+    }),
+  ]);
+
+  const searchRows = searchConsole.rows || [];
+  const clicks = searchRows.reduce((total, row) => total + Number(row.clicks || 0), 0);
+  const impressions = searchRows.reduce((total, row) => total + Number(row.impressions || 0), 0);
+  const weightedPosition = searchRows.reduce((total, row) => total + Number(row.position || 0) * Number(row.impressions || 0), 0);
+  const analyticsRows = analytics.rows || [];
+  const analyticsTotals = analytics.totals?.[0]?.metricValues || [];
+  const metricValue = (index) => analyticsTotals.length
+    ? Number(analyticsTotals[index]?.value || 0)
+    : analyticsRows.reduce((total, row) => total + Number(row.metricValues?.[index]?.value || 0), 0);
+
+  return {
+    range: { startDate, endDate },
+    searchConsole: {
+      clicks,
+      impressions,
+      ctr: impressions ? clicks / impressions : 0,
+      averagePosition: impressions ? weightedPosition / impressions : 0,
+      daily: searchRows.map((row) => ({
+        date: row.keys?.[0] || "",
+        clicks: Number(row.clicks || 0),
+        impressions: Number(row.impressions || 0),
+        ctr: Number(row.ctr || 0),
+        position: Number(row.position || 0),
+      })),
+    },
+    analytics: {
+      sessions: metricValue(0),
+      users: metricValue(1),
+      engagementRate: metricValue(2),
+      conversions: metricValue(3),
+      daily: analyticsRows.map((row) => ({
+        date: row.dimensionValues?.[0]?.value || "",
+        sessions: Number(row.metricValues?.[0]?.value || 0),
+        users: Number(row.metricValues?.[1]?.value || 0),
+        engagementRate: Number(row.metricValues?.[2]?.value || 0),
+        conversions: Number(row.metricValues?.[3]?.value || 0),
+      })),
+    },
+  };
+}
+
+export async function handleGoogleIntegrationRequest(request, env, session) {
+  const url = new URL(request.url);
+  if (url.pathname === "/api/google/status" && request.method === "GET") {
+    const connection = await readConnection(env, session.user.id);
+    if (!connection) return json({ connected: false, searchConsoleProperties: [], analyticsProperties: [] });
+    const rows = await env.DB.prepare(
+      "SELECT provider, external_id, display_name, permission_level, updated_at FROM google_properties WHERE user_id = ? ORDER BY provider, display_name",
+    ).bind(session.user.id).all();
+    const properties = rows.results || [];
+    return json({
+      connected: true,
+      connectedAt: connection.connected_at,
+      scopes: connection.scope,
+      searchConsoleProperties: properties.filter((item) => item.provider === "search_console"),
+      analyticsProperties: properties.filter((item) => item.provider === "analytics"),
+    });
+  }
+
+  if (url.pathname === "/api/google/discover" && request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
+    try {
+      return json({ connected: true, ...(await discoverGoogleProperties(env, session.user.id)) });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "google_property_discovery_failed";
+      return json({ error: code }, code === "google_connection_missing" ? 409 : 502);
+    }
+  }
+
+  if (url.pathname === "/api/google/report" && request.method === "GET") {
+    const endDate = url.searchParams.get("endDate") || new Date().toISOString().slice(0, 10);
+    const defaultStart = new Date(Date.now() - 27 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const startDate = url.searchParams.get("startDate") || defaultStart;
+    const siteUrl = url.searchParams.get("site");
+    const ga4PropertyId = url.searchParams.get("property");
+    if (!siteUrl || !ga4PropertyId) return json({ error: "google_property_required" }, 400);
+    try {
+      return json(await getGoogleAnalyticsReport(env, session.user.id, { siteUrl, ga4PropertyId, startDate, endDate }));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "google_report_failed";
+      return json({ error: code }, code === "invalid_report_date_range" ? 400 : code === "google_property_not_authorized" ? 403 : 502);
+    }
+  }
+
+  if (url.pathname === "/api/google/disconnect" && request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
+    const connection = await readConnection(env, session.user.id);
+    if (connection && env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
+      try {
+        const refreshToken = await decryptGoogleToken(connection.refresh_token_ciphertext, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+        await fetch(GOOGLE_REVOKE_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ token: refreshToken }),
+        });
+      } catch {
+        // Local credentials are still deleted if Google's revocation endpoint is unavailable.
+      }
+    }
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM google_oauth_connections WHERE user_id = ?").bind(session.user.id),
+      env.DB.prepare("DELETE FROM google_properties WHERE user_id = ?").bind(session.user.id),
+    ]);
+    return json({ connected: false });
+  }
+
+  return null;
+}

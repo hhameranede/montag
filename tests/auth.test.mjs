@@ -123,6 +123,7 @@ test("OAuth callback rejects a state value not bound to this browser", async () 
       DB: {},
       GOOGLE_CLIENT_ID: "client-id",
       GOOGLE_CLIENT_SECRET: "not-used",
+      GOOGLE_TOKEN_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
     },
   );

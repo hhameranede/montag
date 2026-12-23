@@ -460,3 +460,26 @@ button:focus-visible, a:focus-visible { outline: 3px solid #89a85d; outline-offs
   .auth-card { padding: 27px 22px; }
   .auth-card h1 { font-size: 27px; }
 }
+
+
+.integration-panel { text-align: left; }
+.integration-connected { color: #547c4c; background: #edf4e9; }
+.integration-source { display: grid; gap: 5px; margin-top: 13px; padding-top: 11px; border-top: 1px solid #edf0eb; }
+.integration-source b { color: #46544a; font-size: 10px; }
+.integration-source span { color: #7f8d81; font-size: 9px; }
+.integration-source small { overflow-wrap: anywhere; color: #8b968d; font-size: 8px; line-height: 1.5; }
+.integration-connect { margin-top: 12px; }
+.integration-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.integration-actions .auth-secondary { margin-top: 0; padding: 0 8px; font-size: 9px; }
+.integration-error { color: #9a514a !important; }
+@media (max-width: 420px) {
+  .integration-actions { grid-template-columns: 1fr; }
+}
+
+.integration-source select { width: 100%; min-height: 37px; margin-top: 5px; padding: 0 9px; border: 1px solid #e1e7de; border-radius: 5px; color: #526157; background: #fff; font: inherit; font-size: 9px; }
+.integration-report-button { margin-top: 13px; }
+.integration-report { display: grid; gap: 12px; margin-top: 13px; padding: 12px; border: 1px solid #e7ece4; border-radius: 6px; background: #fbfcfa; }
+.integration-report div { display: grid; gap: 4px; }
+.integration-report b { color: #46544a; font-size: 10px; }
+.integration-report span { color: #273a32; font-size: 15px; font-weight: 750; }
+.integration-report small { color: #8b968d; font-size: 8px; line-height: 1.6; }
