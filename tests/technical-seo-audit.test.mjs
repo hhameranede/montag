@@ -148,7 +148,7 @@ test("Developer technical audit validates property, meters each inspection, and 
       { user: { id: "user-1", plan: { key: "developer" } }, quotaIdentityHash: "stable-subject-hash" },
     );
     const value = await response.json();
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, JSON.stringify(value));
     assert.equal(value.audit.sitemapSummary.errors, 2);
     assert.equal(value.audit.inspectedUrlCount, 1);
     assert.equal(value.usage.sitemapAudits.used, 1);
