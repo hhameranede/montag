@@ -173,11 +173,12 @@ test("account deletion retains a pseudonymous grant record and clears the sessio
   assert.equal(response.status, 200);
   assert.equal((await response.json()).deleted, true);
   assert.match(response.headers.get("set-cookie"), /Max-Age=0/);
-  assert.equal(statements.length, 3);
+  assert.equal(statements.length, 4);
   assert.match(statements[0].sql, /INSERT INTO free_grant_claims/);
   assert.match(statements[0].sql, /account_deleted_at/);
-  assert.match(statements[1].sql, /DELETE FROM workspaces/);
-  assert.match(statements[2].sql, /DELETE FROM users/);
+  assert.match(statements[1].sql, /UPDATE plan_usage SET retention_expires_at/);
+  assert.match(statements[2].sql, /DELETE FROM workspaces/);
+  assert.match(statements[3].sql, /DELETE FROM users/);
 });
 
 
@@ -201,4 +202,39 @@ test("an active account cannot claim the same one-time free allowance twice", as
   };
   const result = await ensureFreeGrantClaim({ DB: db }, "google-subject-claimed");
   assert.equal(result.freeGrantEligible, false);
+});
+
+
+test("account deletion clears both the session and pending OAuth state cookies", async () => {
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => {
+              if (sql.includes("FROM sessions s JOIN users")) return { id: "user-1", google_sub: "google-sub-1" };
+              return null;
+            },
+          };
+        },
+      };
+    },
+    batch: async () => ({ success: true }),
+  };
+  const response = await handleAccountDeletionRequest(
+    new Request("https://orgarank.tech/api/auth/delete-account", {
+      method: "POST",
+      headers: {
+        Origin: "https://orgarank.tech",
+        Cookie: "__Host-orgarank_session=opaque-token; __Host-orgarank_oauth_state=pending-state",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ confirmation: "DELETE" }),
+    }),
+    { DB: db },
+  );
+  assert.equal(response.status, 200);
+  const cookies = response.headers.get("set-cookie") || "";
+  assert.match(cookies, /__Host-orgarank_session=; Path=\/; Max-Age=0/);
+  assert.match(cookies, /__Host-orgarank_oauth_state=; Path=\/; Max-Age=0/);
 });

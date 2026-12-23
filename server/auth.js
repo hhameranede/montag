@@ -1,10 +1,13 @@
 import { handleGoogleIntegrationRequest, saveGoogleOAuthConnection } from "./google-integration.js";
 import { ensureFreeGrantClaim } from "./account-deletion.js";
+import { getPlanEntitlements } from "./plan-entitlements.js";
 
 const SESSION_COOKIE = "__Host-orgarank_session";
 const OAUTH_STATE_COOKIE = "__Host-orgarank_oauth_state";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+const OAUTH_START_RATE_LIMIT = 20;
+const OAUTH_START_WINDOW_MS = 10 * 60 * 1000;
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_JWKS_ENDPOINT = "https://www.googleapis.com/oauth2/v3/certs";
@@ -124,7 +127,7 @@ async function readSession(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Date.now();
   const session = await env.DB.prepare(
-    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.google_sub
+    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.google_sub, u.plan
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?
@@ -149,12 +152,14 @@ async function readSession(request, env) {
   ).bind(session.id).all();
 
   return {
+    quotaIdentityHash: grantEligibility.googleSubHash,
     user: {
       id: session.id,
       email: session.email,
       name: session.display_name,
       picture: session.avatar_url,
       freeGrantEligible: grantEligibility.freeGrantEligible,
+      plan: getPlanEntitlements(session.plan),
     },
     workspaces: membershipResult.results || [],
   };
@@ -221,6 +226,32 @@ async function validateGoogleIdToken(idToken, clientId, expectedNonceHash) {
   return claims;
 }
 
+async function consumeOAuthStartRateLimit(env, request, now = Date.now()) {
+  const clientIp = request.headers.get("CF-Connecting-IP")?.trim() || "unknown";
+  const ipHash = await sha256Hex(`orgarank:oauth-start:v1:${clientIp}`);
+  const windowStart = Math.floor(now / OAUTH_START_WINDOW_MS) * OAUTH_START_WINDOW_MS;
+  const result = await env.DB.prepare(
+    `INSERT INTO oauth_start_rate_limits (ip_hash, window_start, request_count)
+     VALUES (?, ?, 1)
+     ON CONFLICT(ip_hash) DO UPDATE SET
+       window_start = CASE
+         WHEN oauth_start_rate_limits.window_start = excluded.window_start
+         THEN oauth_start_rate_limits.window_start ELSE excluded.window_start END,
+       request_count = CASE
+         WHEN oauth_start_rate_limits.window_start = excluded.window_start
+         THEN oauth_start_rate_limits.request_count + 1 ELSE 1 END
+     WHERE oauth_start_rate_limits.window_start != excluded.window_start
+        OR oauth_start_rate_limits.request_count < ?
+     RETURNING request_count`,
+  ).bind(ipHash, windowStart, OAUTH_START_RATE_LIMIT).first();
+
+  return {
+    allowed: Boolean(result && result.request_count <= OAUTH_START_RATE_LIMIT),
+    retryAfterSeconds: Math.max(1, Math.ceil((windowStart + OAUTH_START_WINDOW_MS - now) / 1000)),
+    requestCount: result?.request_count ?? null,
+  };
+}
+
 async function beginGoogleOAuth(request, env, purpose, userId = null) {
   if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REDIRECT_URI) {
     return redirectToLogin(request, "not_configured");
@@ -238,6 +269,20 @@ async function beginGoogleOAuth(request, env, purpose, userId = null) {
   }
   if (requestOrigin !== redirectOrigin) {
     return purpose === "connect" ? redirectToApp(request, "invalid_origin") : redirectToLogin(request, "invalid_origin");
+  }
+
+  let rateLimit;
+  try {
+    rateLimit = await consumeOAuthStartRateLimit(env, request);
+  } catch {
+    return json({ error: "oauth_rate_limit_unavailable" }, 503);
+  }
+  if (!rateLimit.allowed) {
+    return json(
+      { error: "rate_limited", message: "Too many Google sign-in attempts. Please try again later." },
+      429,
+      { "Retry-After": String(rateLimit.retryAfterSeconds) },
+    );
   }
 
   const state = randomToken(32);

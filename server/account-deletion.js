@@ -1,6 +1,7 @@
 import { decryptGoogleToken } from "./google-integration.js";
 
 const SESSION_COOKIE = "__Host-orgarank_session";
+const OAUTH_STATE_COOKIE = "__Host-orgarank_oauth_state";
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
 const ABUSE_RETENTION_MS = 24 * 30 * 24 * 60 * 60 * 1000;
 const encoder = new TextEncoder();
@@ -35,6 +36,10 @@ function sameOrigin(request) {
 
 function clearSessionCookie() {
   return `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function clearOAuthStateCookie() {
+  return `${OAUTH_STATE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 }
 
 export async function getGoogleSubjectHash(googleSub) {
@@ -141,6 +146,7 @@ export async function handleAccountDeletionRequest(request, env) {
          account_deleted_at = excluded.account_deleted_at,
          retention_expires_at = excluded.retention_expires_at`,
     ).bind(googleSubHash, nowIso, nowIso, expiresAt),
+    env.DB.prepare("UPDATE plan_usage SET retention_expires_at = ? WHERE subject_hash = ?").bind(expiresAt, googleSubHash),
     env.DB.prepare(
       `DELETE FROM workspaces
         WHERE id IN (SELECT workspace_id FROM workspace_memberships WHERE user_id = ?)
@@ -152,9 +158,11 @@ export async function handleAccountDeletionRequest(request, env) {
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
   ]);
 
-  return json(
+  const response = json(
     { deleted: true, message: "Your account and associated workspace data have been deleted." },
     200,
     { "Set-Cookie": clearSessionCookie() },
   );
+  response.headers.append("Set-Cookie", clearOAuthStateCookie());
+  return response;
 }

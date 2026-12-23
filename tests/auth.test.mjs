@@ -135,12 +135,21 @@ test("OAuth callback rejects a state value not bound to this browser", async () 
 
 test("Google sign-in requests identity scopes only and does not require token encryption", async () => {
   const db = {
-    prepare() {
-      return { bind() { return { run: async () => ({ success: true }) }; } };
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => sql.includes("oauth_start_rate_limits") ? { request_count: 1 } : null,
+            run: async () => ({ success: true }),
+          };
+        },
+      };
     },
   };
   const response = await handleAuthRequest(
-    new Request("https://orgarank.tech/api/auth/google/start"),
+    new Request("https://orgarank.tech/api/auth/google/start", {
+      headers: { "CF-Connecting-IP": "192.0.2.10" },
+    }),
     {
       DB: db,
       GOOGLE_CLIENT_ID: "client-id",
@@ -196,7 +205,7 @@ test("Google data consent is a separate authenticated flow with user-bound state
               if (sql.includes("INSERT INTO oauth_login_states")) inserted.push(values);
               return { success: true };
             },
-            first: async () => sql.includes("SELECT u.id, u.email") ? sessionUser : null,
+            first: async () => sql.includes("oauth_start_rate_limits") ? { request_count: 1 } : sql.includes("SELECT u.id, u.email") ? sessionUser : null,
             all: async () => ({ results: [] }),
           };
         },
@@ -205,7 +214,7 @@ test("Google data consent is a separate authenticated flow with user-bound state
   };
   const response = await handleAuthRequest(
     new Request("https://orgarank.tech/api/google/connect/start", {
-      headers: { Cookie: "__Host-orgarank_session=opaque-token" },
+      headers: { Cookie: "__Host-orgarank_session=opaque-token", "CF-Connecting-IP": "192.0.2.13" },
     }),
     {
       DB: db,
@@ -261,6 +270,9 @@ test("Google analytics report requests daily, query, page and query-page Search 
       if (request.dimensions[0] === "page" && request.startDate === "2026-10-27") {
         return Response.json({ rows: [{ keys: ["https://example.com/seo"], clicks: 30, impressions: 300, ctr: 0.1, position: 8 }] });
       }
+      if (request.dimensions[0] === "query" && request.startDate === "2026-10-27") {
+        return Response.json({ rows: [{ keys: ["organic search tools"], clicks: 30, impressions: 300, ctr: 0.1, position: 8 }] });
+      }
       return Response.json({ rows: rows[request.dimensions.join("+")] || [] });
     }
     if (url.includes("analyticsdata.googleapis.com")) {
@@ -298,9 +310,10 @@ test("Google analytics report requests daily, query, page and query-page Search 
       ga4PropertyId: "123456",
       startDate: "2026-11-25",
       endDate: "2026-12-23",
+      plan: "developer",
     });
-    assert.deepEqual(dimensions.sort(), ["date", "page", "page", "query", "query+page"]);
-    assert.deepEqual(pageRequests.find((item) => item.startDate === "2026-10-27"), { startDate: "2026-10-27", endDate: "2026-11-24", rowLimit: 25000 });
+    assert.deepEqual(dimensions.sort(), ["date", "page", "page", "query", "query", "query+page"]);
+    assert.deepEqual(pageRequests.find((item) => item.startDate === "2026-10-27"), { startDate: "2026-10-27", endDate: "2026-11-24", rowLimit: 1000 });
     assert.equal(report.searchConsole.queries[0].name, "organic search tools");
     assert.equal(report.searchConsole.queries[0].clicks, 8);
     assert.equal(report.searchConsole.pages[0].name, "https://example.com/seo");
@@ -312,7 +325,83 @@ test("Google analytics report requests daily, query, page and query-page Search 
     assert.equal(report.contentDecay.findings.length, 1);
     assert.equal(report.contentDecay.findings[0].previous.impressions, 300);
     assert.equal(report.contentDecay.findings[0].current.impressions, 120);
+    assert.equal(report.queryDecay.findings.length, 1);
+    assert.equal(report.queryDecay.findings[0].query, "organic search tools");
+    assert.equal(report.queryDecay.findings[0].previous.impressions, 300);
+    await assert.rejects(() => getGoogleAnalyticsReport(env, "user-123", {
+      siteUrl: "https://example.com/",
+      ga4PropertyId: "123456",
+      startDate: "2026-11-25",
+      endDate: "2026-12-23",
+      plan: "free",
+    }), /plan_report_range_exceeded/);
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("Google OAuth start is rate-limited per client IP before creating state", async () => {
+  let stateWrites = 0;
+  let rateLimitSql = "";
+  let rateLimitValues = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          if (sql.includes("oauth_start_rate_limits")) {
+            rateLimitSql = sql;
+            rateLimitValues = values;
+          }
+          return {
+            first: async () => sql.includes("oauth_start_rate_limits") ? null : null,
+            run: async () => { if (sql.includes("oauth_login_states")) stateWrites += 1; return { success: true }; },
+          };
+        },
+      };
+    },
+  };
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/google/start", {
+      headers: { "CF-Connecting-IP": "192.0.2.11" },
+    }),
+    {
+      DB: db,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+    },
+  );
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.ok(Number(response.headers.get("retry-after")) > 0);
+  assert.deepEqual(await response.json(), {
+    error: "rate_limited",
+    message: "Too many Google sign-in attempts. Please try again later.",
+  });
+  assert.match(rateLimitSql, /request_count < \\?/);
+  assert.equal(rateLimitValues.length, 3);
+  assert.equal(rateLimitValues[2], 20, "the SQL guard must use the configured per-window limit");
+  assert.equal(stateWrites, 0, "blocked attempts must not create OAuth state rows");
+});
+
+test("Google OAuth start fails closed when the rate-limit store is unavailable", async () => {
+  const db = {
+    prepare() {
+      return { bind() { return { first: async () => { throw new Error("D1 unavailable"); } }; } };
+    },
+  };
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/google/start", {
+      headers: { "CF-Connecting-IP": "192.0.2.12" },
+    }),
+    {
+      DB: db,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      GOOGLE_REDIRECT_URI: "https://orgarank.tech/api/auth/google/callback",
+    },
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "oauth_rate_limit_unavailable" });
 });

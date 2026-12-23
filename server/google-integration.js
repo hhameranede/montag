@@ -1,6 +1,10 @@
 import { generateSeoOpportunities } from "./seo-opportunities.js";
 import { detectKeywordCannibalization } from "./keyword-cannibalization.js";
 import { detectSearchPerformanceDeclines } from "./search-performance-decline.js";
+import { detectSearchQueryDeclines } from "./search-query-decline.js";
+import { classifySearchIntent } from "./search-intent.js";
+import { buildTechnicalSeoAudit } from "./technical-seo-audit.js";
+import { consumeMonthlyQuota, getPlanEntitlements, readMonthlyQuota } from "./plan-entitlements.js";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
@@ -217,7 +221,7 @@ export async function discoverGoogleProperties(env, userId) {
   return { searchConsoleProperties, analyticsProperties, discoveredAt: now };
 }
 
-export async function inspectGoogleUrl(env, userId, params = {}) {
+export async function validateGoogleInspectionRequest(env, userId, params = {}) {
   const { siteUrl, inspectionUrl } = params && typeof params === "object" ? params : {};
   if (typeof siteUrl !== "string" || !siteUrl || typeof inspectionUrl !== "string" || inspectionUrl.length > 2048) {
     throw new Error("invalid_inspection_request");
@@ -259,7 +263,13 @@ export async function inspectGoogleUrl(env, userId, params = {}) {
     }
   }
 
+  return { siteUrl, target };
+}
+
+export async function inspectGoogleUrl(env, userId, params = {}, options = {}) {
+  const { siteUrl, target } = await validateGoogleInspectionRequest(env, userId, params);
   const accessToken = await getAccessToken(env, userId);
+  await options.beforeGoogleRequest?.();
   const payload = await fetchGoogleJson("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", accessToken, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -284,8 +294,38 @@ export async function inspectGoogleUrl(env, userId, params = {}) {
   };
 }
 
-export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate }) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
+export async function getGoogleSitemaps(env, userId, siteUrl, options = {}) {
+  if (typeof siteUrl !== "string" || !siteUrl || siteUrl.length > 2048) {
+    throw new Error("invalid_sitemap_audit_request");
+  }
+  const property = await env.DB.prepare(
+    "SELECT external_id FROM google_properties WHERE user_id = ? AND provider = 'search_console' AND external_id = ? LIMIT 1",
+  ).bind(userId, siteUrl).first();
+  if (!property) throw new Error("google_property_not_authorized");
+
+  const accessToken = await getAccessToken(env, userId);
+  await options.beforeGoogleRequest?.();
+  const endpoint = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/sitemaps`;
+  const payload = await fetchGoogleJson(endpoint, accessToken);
+  return (Array.isArray(payload.sitemap) ? payload.sitemap : []).slice(0, 100).map((item) => ({
+    path: String(item.path || "").slice(0, 2048),
+    lastSubmitted: item.lastSubmitted || null,
+    lastDownloaded: item.lastDownloaded || null,
+    isPending: Boolean(item.isPending),
+    isSitemapsIndex: Boolean(item.isSitemapsIndex),
+    warnings: Number(item.warnings || 0),
+    errors: Number(item.errors || 0),
+    contents: (Array.isArray(item.contents) ? item.contents : []).slice(0, 20).map((content) => ({
+      type: String(content.type || "").slice(0, 80),
+      submitted: Number(content.submitted || 0),
+      indexed: Number(content.indexed || 0),
+    })),
+  }));
+}
+
+export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate, plan = "free", beforeGoogleRequest = null }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate
+    || !Number.isFinite(Date.parse(`${startDate}T00:00:00Z`)) || !Number.isFinite(Date.parse(`${endDate}T00:00:00Z`))) {
     throw new Error("invalid_report_date_range");
   }
   const [site, property] = await Promise.all([
@@ -296,9 +336,13 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
   ]);
   if (!site || !property) throw new Error("google_property_not_authorized");
 
-  const accessToken = await getAccessToken(env, userId);
-  const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
+  const entitlements = getPlanEntitlements(plan);
   const periodDays = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000) + 1;
+  if (!Number.isInteger(periodDays) || periodDays < 1) throw new Error("invalid_report_date_range");
+  if (periodDays > entitlements.maxReportDays) throw new Error("plan_report_range_exceeded");
+  const accessToken = await getAccessToken(env, userId);
+  const usage = await beforeGoogleRequest?.();
+  const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
   const previousEnd = new Date(Date.parse(`${startDate}T00:00:00Z`) - 86_400_000);
   const previousStart = new Date(previousEnd);
   previousStart.setUTCDate(previousStart.getUTCDate() - periodDays + 1);
@@ -306,7 +350,10 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     startDate: previousStart.toISOString().slice(0, 10),
     endDate: previousEnd.toISOString().slice(0, 10),
   };
-  const [searchConsole, queryReport, pageReport, previousPageReport, queryPageReport, analytics] = await Promise.all([
+  const earliestHistoryDate = new Date(Date.now() - 487 * 86_400_000).toISOString().slice(0, 10);
+  const comparisonAvailable = previousRange.startDate >= earliestHistoryDate;
+  const emptyReport = { rows: [] };
+  const [searchConsole, queryReport, previousQueryReport, pageReport, previousPageReport, queryPageReport, analytics, countryReport, deviceReport] = await Promise.all([
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -315,23 +362,28 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ startDate, endDate, dimensions: ["query"], rowLimit: 25 }),
+      body: JSON.stringify({ startDate, endDate, dimensions: ["query"], rowLimit: entitlements.limits.queryRows }),
     }),
+    entitlements.features.queryDecay && comparisonAvailable ? fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...previousRange, dimensions: ["query"], rowLimit: entitlements.limits.queryRows }),
+    }) : Promise.resolve(emptyReport),
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: 25000 }),
+      body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: entitlements.limits.pageRows }),
     }),
-    fetchGoogleJson(searchEndpoint, accessToken, {
+    entitlements.features.contentDecay && comparisonAvailable ? fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...previousRange, dimensions: ["page"], rowLimit: 25000 }),
-    }),
-    fetchGoogleJson(searchEndpoint, accessToken, {
+      body: JSON.stringify({ ...previousRange, dimensions: ["page"], rowLimit: entitlements.limits.pageRows }),
+    }) : Promise.resolve(emptyReport),
+    entitlements.features.keywordCannibalization ? fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ startDate, endDate, dimensions: ["query", "page"], rowLimit: 25000 }),
-    }),
+      body: JSON.stringify({ startDate, endDate, dimensions: ["query", "page"], rowLimit: entitlements.limits.queryPageRows }),
+    }) : Promise.resolve(emptyReport),
     fetchGoogleJson(`https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(ga4PropertyId)}:runReport`, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -343,6 +395,16 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
         metricAggregations: ["TOTAL"],
       }),
     }),
+    entitlements.features.countryDeviceBreakdown ? fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["country"], rowLimit: 250 }),
+    }) : Promise.resolve(emptyReport),
+    entitlements.features.countryDeviceBreakdown ? fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["device"], rowLimit: 10 }),
+    }) : Promise.resolve(emptyReport),
   ]);
 
   const searchRows = searchConsole.rows || [];
@@ -370,7 +432,9 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       ctr: impressions ? clicks / impressions : 0,
       averagePosition: impressions ? weightedPosition / impressions : 0,
       queries: toSearchBreakdown(queryReport.rows),
-      pages: toSearchBreakdown(pageReport.rows).slice(0, 25),
+      pages: toSearchBreakdown(pageReport.rows),
+      countryBreakdown: (countryReport.rows || []).map((row) => ({ name: row.keys?.[0] || "", clicks: Number(row.clicks || 0), impressions: Number(row.impressions || 0), ctr: Number(row.ctr || 0), position: Number(row.position || 0) })),
+      deviceBreakdown: (deviceReport.rows || []).map((row) => ({ name: row.keys?.[0] || "", clicks: Number(row.clicks || 0), impressions: Number(row.impressions || 0), ctr: Number(row.ctr || 0), position: Number(row.position || 0) })),
       daily: searchRows.map((row) => ({
         date: row.keys?.[0] || "",
         clicks: Number(row.clicks || 0),
@@ -392,22 +456,41 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
         conversions: Number(row.metricValues?.[3]?.value || 0),
       })),
     },
+    plan: entitlements,
+    usage: { reports: usage || null },
+    comparisonAvailable,
     opportunities: generateSeoOpportunities({
       queries: toSearchBreakdown(queryReport.rows),
       pages: toSearchBreakdown(pageReport.rows),
       overallCtr: impressions ? clicks / impressions : 0,
     }),
-    cannibalization: detectKeywordCannibalization(queryPageReport.rows),
+    cannibalization: entitlements.features.keywordCannibalization ? detectKeywordCannibalization(queryPageReport.rows) : [],
     contentDecay: {
       previousRange,
-      findings: detectSearchPerformanceDeclines(pageReport.rows, previousPageReport.rows),
-      coverageNote: "Only URLs present in both returned Search Console page datasets are compared; this is not a complete site-wide audit.",
+      findings: entitlements.features.contentDecay ? detectSearchPerformanceDeclines(pageReport.rows, previousPageReport.rows) : [],
+      coverageNote: comparisonAvailable ? "Only URLs present in both returned Search Console page datasets are compared; this is not a complete site-wide audit." : "The preceding comparison window is outside Google’s approximately 16-month Search Console history; no content-decay findings were calculated.",
     },
+    queryDecay: {
+      previousRange,
+      findings: entitlements.features.queryDecay ? detectSearchQueryDeclines(queryReport.rows, previousQueryReport.rows) : [],
+      coverageNote: comparisonAvailable ? "Only queries present in both bounded top-query datasets are compared; this is not a complete query inventory." : "The preceding comparison window is outside Google’s approximately 16-month Search Console history; no query-decline findings were calculated.",
+    },
+    intentGroups: entitlements.features.searchIntent ? classifySearchIntent(toSearchBreakdown(queryReport.rows)) : [],
   };
 }
 
 export async function handleGoogleIntegrationRequest(request, env, session) {
   const url = new URL(request.url);
+  const plan = getPlanEntitlements(session.user.plan?.key);
+  if (url.pathname === "/api/google/usage" && request.method === "GET") {
+    const [reports, urlInspections, sitemapAudits] = await Promise.all([
+      readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "reports", plan.limits.reportsPerMonth),
+      readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
+      readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "sitemap_audits", plan.limits.sitemapAuditsPerMonth),
+    ]);
+    return json({ plan, usage: { reports, urlInspections, sitemapAudits } });
+  }
+
   if (url.pathname === "/api/google/status" && request.method === "GET") {
     const connection = await readConnection(env, session.user.id);
     if (!connection) return json({ connected: false, searchConsoleProperties: [], analyticsProperties: [] });
@@ -434,6 +517,116 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     }
   }
 
+  if (url.pathname === "/api/google/technical-audit" && request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
+    if (!plan.features.technicalSeoAudit) return json({ error: "feature_not_in_plan", requiredPlan: "developer" }, 403);
+    let body;
+    try {
+      const rawBody = await request.text();
+      if (rawBody.length > 50_000) return json({ error: "technical_audit_request_too_large" }, 413);
+      body = JSON.parse(rawBody);
+    } catch {
+      return json({ error: "invalid_technical_audit_request" }, 400);
+    }
+    const siteUrl = body && typeof body.siteUrl === "string" ? body.siteUrl : "";
+    const requested = body && Array.isArray(body.inspectionUrls) ? [...new Set(body.inspectionUrls)] : [];
+    const maxUrls = plan.key === "pro" ? 20 : 10;
+    if (!siteUrl || siteUrl.length > 2048 || requested.length < 1 || requested.length > maxUrls
+      || requested.some((item) => typeof item !== "string" || !item || item.length > 2048)) {
+      return json({ error: "invalid_technical_audit_request", maxUrls }, 400);
+    }
+
+    try {
+      // Preflight every sampled URL before consuming the audit quota or calling Google.
+      for (const inspectionUrl of requested) {
+        await validateGoogleInspectionRequest(env, session.user.id, { siteUrl, inspectionUrl });
+      }
+      const sitemaps = await getGoogleSitemaps(env, session.user.id, siteUrl, {
+        beforeGoogleRequest: () => consumeMonthlyQuota(
+          env.DB, session.quotaIdentityHash || session.user.id, "sitemap_audits", plan.limits.sitemapAuditsPerMonth,
+        ),
+      });
+      const inspections = [];
+      for (let index = 0; index < requested.length; index += 1) {
+        const inspectionUrl = requested[index];
+        try {
+          const result = await inspectGoogleUrl(env, session.user.id, { siteUrl, inspectionUrl }, {
+            beforeGoogleRequest: () => consumeMonthlyQuota(
+              env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth,
+            ),
+          });
+          inspections.push({ inspectionUrl, success: true, result });
+        } catch (error) {
+          const code = error instanceof Error ? error.message : "google_url_inspection_failed";
+          inspections.push({ inspectionUrl, success: false, error: code });
+          if (code === "monthly_quota_exceeded") {
+            for (const remainingUrl of requested.slice(index + 1)) {
+              inspections.push({ inspectionUrl: remainingUrl, success: false, error: "monthly_quota_exceeded" });
+            }
+            break;
+          }
+        }
+      }
+      const [sitemapUsage, inspectionUsage] = await Promise.all([
+        readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "sitemap_audits", plan.limits.sitemapAuditsPerMonth),
+        readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
+      ]);
+      return json({
+        audit: buildTechnicalSeoAudit({ siteUrl, sitemaps, inspections }),
+        usage: { sitemapAudits: sitemapUsage, urlInspections: inspectionUsage },
+      });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "technical_seo_audit_failed";
+      const status = code === "invalid_sitemap_audit_request" || code === "invalid_inspection_request"
+        || code === "invalid_inspection_url" || code === "invalid_search_console_property"
+        || code === "inspection_url_outside_property" ? 400
+        : code === "google_property_not_authorized" ? 403
+          : code === "monthly_quota_exceeded" ? 429 : 502;
+      return json({ error: code, ...(code === "monthly_quota_exceeded" ? { limit: plan.limits.sitemapAuditsPerMonth } : {}) }, status);
+    }
+  }
+
+  if (url.pathname === "/api/google/inspect-urls" && request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
+    if (!plan.features.bulkUrlInspection) return json({ error: "feature_not_in_plan", requiredPlan: "pro" }, 403);
+    let body;
+    try {
+      const rawBody = await request.text();
+      if (rawBody.length > 50_000) return json({ error: "bulk_inspection_request_too_large" }, 413);
+      body = JSON.parse(rawBody);
+    } catch {
+      return json({ error: "invalid_bulk_inspection_request" }, 400);
+    }
+    const siteUrl = body && typeof body.siteUrl === "string" && body.siteUrl.length <= 2048 ? body.siteUrl : "";
+    const requested = body && Array.isArray(body.inspectionUrls) ? [...new Set(body.inspectionUrls)] : [];
+    if (!siteUrl || requested.length < 1 || requested.length > 20
+      || requested.some((item) => typeof item !== "string" || !item || item.length > 2048)) {
+      return json({ error: "invalid_bulk_inspection_request", maxBatchSize: 20 }, 400);
+    }
+
+    const results = [];
+    for (let index = 0; index < requested.length; index += 1) {
+      const inspectionUrl = requested[index];
+      try {
+        const result = await inspectGoogleUrl(env, session.user.id, { siteUrl, inspectionUrl }, {
+          beforeGoogleRequest: () => consumeMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
+        });
+        results.push({ inspectionUrl, success: true, result });
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "google_url_inspection_failed";
+        results.push({ inspectionUrl, success: false, error: code });
+        if (code === "monthly_quota_exceeded") {
+          for (const remainingUrl of requested.slice(index + 1)) {
+            results.push({ inspectionUrl: remainingUrl, success: false, error: "monthly_quota_exceeded" });
+          }
+          break;
+        }
+      }
+    }
+    const usage = await readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth);
+    return json({ results, usage });
+  }
+
   if (url.pathname === "/api/google/inspect-url" && request.method === "POST") {
     if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
     let body;
@@ -442,15 +635,23 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     } catch {
       return json({ error: "invalid_inspection_request" }, 400);
     }
+    if (!plan.features.urlInspection) return json({ error: "feature_not_in_plan", requiredPlan: "developer" }, 403);
     try {
-      return json(await inspectGoogleUrl(env, session.user.id, body));
+      let usage;
+      const result = await inspectGoogleUrl(env, session.user.id, body, {
+        beforeGoogleRequest: async () => {
+          usage = await consumeMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth);
+        },
+      });
+      return json({ ...result, usage });
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_url_inspection_failed";
       const status = code === "invalid_inspection_request" || code === "invalid_inspection_url"
         || code === "invalid_search_console_property" || code === "inspection_url_outside_property" ? 400
-        : code === "google_property_not_authorized" ? 403
-          : code === "google_access_denied" ? 401 : 502;
-      return json({ error: code }, status);
+        : code === "google_property_not_authorized" || code === "feature_not_in_plan" ? 403
+          : code === "monthly_quota_exceeded" ? 429
+            : code === "google_access_denied" ? 401 : 502;
+      return json({ error: code, ...(code === "monthly_quota_exceeded" ? { limit: plan.limits.urlInspectionsPerMonth } : {}) }, status);
     }
   }
 
@@ -465,10 +666,16 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     const ga4PropertyId = url.searchParams.get("property");
     if (!siteUrl || !ga4PropertyId) return json({ error: "google_property_required" }, 400);
     try {
-      return json(await getGoogleAnalyticsReport(env, session.user.id, { siteUrl, ga4PropertyId, startDate, endDate }));
+      return json(await getGoogleAnalyticsReport(env, session.user.id, {
+        siteUrl, ga4PropertyId, startDate, endDate, plan: plan.key,
+        beforeGoogleRequest: () => consumeMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "reports", plan.limits.reportsPerMonth),
+      }));
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_report_failed";
-      return json({ error: code }, code === "invalid_report_date_range" ? 400 : code === "google_property_not_authorized" ? 403 : 502);
+      const status = code === "invalid_report_date_range" ? 400
+        : code === "google_property_not_authorized" || code === "plan_report_range_exceeded" ? 403
+          : code === "monthly_quota_exceeded" ? 429 : 502;
+      return json({ error: code, ...(code === "plan_report_range_exceeded" ? { maxReportDays: plan.maxReportDays } : {}) }, status);
     }
   }
 
