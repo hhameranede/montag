@@ -17,6 +17,52 @@ type GoogleStatus = {
   error?: string;
 };
 type GoogleSearchBreakdown = { name: string; clicks: number; impressions: number; ctr: number; position: number };
+type SeoOpportunity = {
+  id: string;
+  type: "striking_distance" | "ctr_review" | "page_visibility";
+  priority: "high" | "medium";
+  target: string;
+  evidence: { clicks: number; impressions: number; ctr: number; position: number; propertyCtr?: number };
+  reason: string;
+  nextStep: string;
+};
+type CannibalizationFinding = {
+  id: string;
+  query: string;
+  totalImpressions: number;
+  totalClicks: number;
+  pageCount: number;
+  signal: "stronger" | "review";
+  reason: string;
+  pages: Array<{ url: string; clicks: number; impressions: number; ctr: number; position: number }>;
+  distribution: { leadingPageShare: number; secondPageShare: number };
+  recommendation: string;
+};
+type ContentDecayFinding = {
+  id: string;
+  url: string;
+  signal: "stronger" | "review";
+  previous: { clicks: number; impressions: number; position: number };
+  current: { clicks: number; impressions: number; position: number };
+  changes: { clicksPercent: number | null; impressionsPercent: number; positionDelta: number | null };
+  reason: string;
+  recommendation: string;
+};
+type UrlInspectionResult = {
+  inspectionUrl: string;
+  inspectionResultLink: string | null;
+  indexStatus: {
+    verdict: string;
+    coverageState: string | null;
+    robotsTxtState: string | null;
+    indexingState: string | null;
+    pageFetchState: string | null;
+    googleCanonical: string | null;
+    userCanonical: string | null;
+    lastCrawlTime: string | null;
+  };
+  richResultsVerdict: string | null;
+};
 type GoogleReport = {
   range: { startDate: string; endDate: string };
   searchConsole: {
@@ -28,6 +74,13 @@ type GoogleReport = {
     pages: GoogleSearchBreakdown[];
   };
   analytics: { sessions: number; users: number; engagementRate: number; conversions: number };
+  opportunities: SeoOpportunity[];
+  cannibalization: CannibalizationFinding[];
+  contentDecay: {
+    previousRange: { startDate: string; endDate: string };
+    findings: ContentDecayFinding[];
+    coverageNote: string;
+  };
 };
 
 export default function AuthPage() {
@@ -45,6 +98,10 @@ export default function AuthPage() {
   const [selectedAnalytics, setSelectedAnalytics] = useState("");
   const [report, setReport] = useState<GoogleReport | null>(null);
   const [loadingReport, setLoadingReport] = useState(false);
+  const [reportWindow, setReportWindow] = useState("28");
+  const [inspectingUrl, setInspectingUrl] = useState("");
+  const [urlInspections, setUrlInspections] = useState<Record<string, UrlInspectionResult>>({});
+  const [inspectionError, setInspectionError] = useState("");
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
   const googleNotice = params.get("google");
@@ -83,11 +140,22 @@ export default function AuthPage() {
     if (!selectedAnalytics && firstAnalytics) setSelectedAnalytics(firstAnalytics.external_id || firstAnalytics.propertyId || "");
   }, [googleStatus, selectedSite, selectedAnalytics]);
 
+  function getReportDateRange() {
+    const end = new Date();
+    end.setUTCDate(end.getUTCDate() - 1);
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - (Number(reportWindow) - 1));
+    return {
+      startDate: start.toISOString().slice(0, 10),
+      endDate: end.toISOString().slice(0, 10),
+    };
+  }
+
   async function loadReport() {
     if (!selectedSite || !selectedAnalytics) return;
     setLoadingReport(true);
     try {
-      const query = new URLSearchParams({ site: selectedSite, property: selectedAnalytics });
+      const query = new URLSearchParams({ site: selectedSite, property: selectedAnalytics, ...getReportDateRange() });
       const response = await fetch(`/api/google/report?${query.toString()}`, { credentials: "same-origin", cache: "no-store" });
       const value = await response.json() as GoogleReport & { error?: string };
       if (!response.ok) throw new Error(value.error || "google_report_failed");
@@ -96,6 +164,27 @@ export default function AuthPage() {
       setGoogleStatus((current) => current ? { ...current, error: "Could not load live analytics. Confirm both APIs are enabled and the selected properties are accessible." } : null);
     } finally {
       setLoadingReport(false);
+    }
+  }
+
+  async function inspectUrl(url: string) {
+    if (!selectedSite || !url) return;
+    setInspectingUrl(url);
+    setInspectionError("");
+    try {
+      const response = await fetch("/api/google/inspect-url", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ siteUrl: selectedSite, inspectionUrl: url }),
+      });
+      const value = await response.json() as UrlInspectionResult & { error?: string };
+      if (!response.ok) throw new Error(value.error || "google_url_inspection_failed");
+      setUrlInspections((current) => ({ ...current, [url]: value }));
+    } catch (error) {
+      setInspectionError(error instanceof Error ? error.message : "Google URL inspection failed.");
+    } finally {
+      setInspectingUrl("");
     }
   }
 
@@ -222,7 +311,7 @@ export default function AuthPage() {
                   <div className="integration-source">
                     <b>Google Search Console</b>
                     <span>{googleStatus.searchConsoleProperties.length} properties discovered</span>
-                    <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); setReport(null); }}>
+                    <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); setReport(null); setUrlInspections({}); setInspectionError(""); }}>
                       <option value="">Select a Search Console property</option>
                       {googleStatus.searchConsoleProperties.map((property) => {
                         const id = property.external_id || property.propertyId || "";
@@ -241,7 +330,15 @@ export default function AuthPage() {
                       })}
                     </select>
                   </div>
-                  <button className="auth-secondary integration-report-button" type="button" onClick={loadReport} disabled={loadingReport || !selectedSite || !selectedAnalytics}>{loadingReport ? "Loading analytics…" : "Load live analytics · last 28 days"}</button>
+                  <div className="integration-report-controls">
+                    <label htmlFor="report-window">Reporting period</label>
+                    <select id="report-window" value={reportWindow} onChange={(event) => { setReportWindow(event.target.value); setReport(null); }}>
+                      <option value="7">Last 7 completed days</option>
+                      <option value="28">Last 28 completed days</option>
+                      <option value="90">Last 90 completed days</option>
+                    </select>
+                    <button className="auth-secondary integration-report-button" type="button" onClick={loadReport} disabled={loadingReport || !selectedSite || !selectedAnalytics}>{loadingReport ? "Loading analytics…" : "Load live report"}</button>
+                  </div>
                   {report && <div className="integration-report">
                     <div><b>Search Console</b><span>{report.searchConsole.clicks.toLocaleString()} clicks</span><small>{report.searchConsole.impressions.toLocaleString()} impressions · {(report.searchConsole.ctr * 100).toFixed(1)}% CTR · position {report.searchConsole.averagePosition.toFixed(1)}</small></div>
                     <div><b>Google Analytics 4</b><span>{report.analytics.sessions.toLocaleString()} sessions</span><small>{report.analytics.users.toLocaleString()} users · {(report.analytics.engagementRate * 100).toFixed(1)}% engagement · {report.analytics.conversions.toLocaleString()} conversions</small></div>
@@ -252,10 +349,105 @@ export default function AuthPage() {
                       </section>
                       <section className="integration-breakdown">
                         <b>Top pages</b>
-                        {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
+                        <small>Inspect URL checks Google's indexed version only; it does not test the live page or request indexing. Each inspection uses Google's URL Inspection quota.</small>
+                        {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th><th>Google index</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td><td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
+                        {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
+                        {Object.entries(urlInspections).map(([url, result]) => (
+                          <article className="url-inspection-result" key={url}>
+                            <div className="url-inspection-heading"><b>{url}</b><span className={`url-verdict ${result.indexStatus.verdict.toLowerCase()}`}>{result.indexStatus.verdict}</span></div>
+                            <p>{result.indexStatus.coverageState || "Google has not provided a coverage state for this URL."}</p>
+                            <div className="url-inspection-grid">
+                              <span>Robots: <b>{result.indexStatus.robotsTxtState || "—"}</b></span>
+                              <span>Indexing: <b>{result.indexStatus.indexingState || "—"}</b></span>
+                              <span>Fetch: <b>{result.indexStatus.pageFetchState || "—"}</b></span>
+                              <span>Rich results: <b>{result.richResultsVerdict || "—"}</b></span>
+                            </div>
+                            {result.indexStatus.lastCrawlTime && <small>Last crawled: {new Date(result.indexStatus.lastCrawlTime).toLocaleString()}</small>}
+                            {result.indexStatus.googleCanonical && result.indexStatus.userCanonical && result.indexStatus.googleCanonical !== result.indexStatus.userCanonical && <p className="url-canonical-warning">Canonical mismatch: Google selected {result.indexStatus.googleCanonical}, while the page declares {result.indexStatus.userCanonical}.</p>}
+                            {result.inspectionResultLink && <a className="url-inspection-link" href={result.inspectionResultLink} target="_blank" rel="noreferrer">Open full inspection in Search Console</a>}
+                          </article>
+                        ))}
                       </section>
                     </div>
-                    <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Search Console returns its top rows for each dimension.</small>
+                    <section className="seo-opportunities" aria-labelledby="seo-opportunities-title">
+                      <div className="seo-opportunities-heading">
+                        <div><b id="seo-opportunities-title">SEO opportunities</b><span>Priorities generated from this property's actual Search Console data.</span></div>
+                        <span>{report.opportunities.length} found</span>
+                      </div>
+                      {report.opportunities.length ? report.opportunities.map((item) => (
+                        <article className="seo-opportunity" key={item.id}>
+                          <div className="seo-opportunity-top">
+                            <span className={`seo-priority ${item.priority}`}>{item.priority} priority</span>
+                            <span className="seo-opportunity-kind">{item.type.replaceAll("_", " ")}</span>
+                          </div>
+                          <b className="seo-opportunity-target">{item.target}</b>
+                          <p>{item.reason}</p>
+                          <div className="seo-opportunity-evidence">
+                            <span>{item.evidence.impressions.toLocaleString()} impressions</span>
+                            <span>{item.evidence.clicks.toLocaleString()} clicks</span>
+                            <span>{(item.evidence.ctr * 100).toFixed(1)}% CTR</span>
+                            <span>Position {item.evidence.position.toFixed(1)}</span>
+                          </div>
+                          {item.evidence.propertyCtr !== undefined && <small>Compared with this property's overall CTR of {(item.evidence.propertyCtr * 100).toFixed(1)}%.</small>}
+                          <div className="seo-opportunity-action"><b>Suggested next step</b><span>{item.nextStep}</span></div>
+                        </article>
+                      )) : <p>No qualifying opportunities were found in the returned rows for this date range. This does not mean the site has no SEO issues.</p>}
+                    </section>
+                    <section className="cannibalization-tool" aria-labelledby="cannibalization-title">
+                      <div className="seo-opportunities-heading">
+                        <div><b id="cannibalization-title">Keyword cannibalization</b><span>Potential query overlap detected from Search Console query-to-page data.</span></div>
+                        <span>{report.cannibalization.length} flagged</span>
+                      </div>
+                      {report.cannibalization.length ? report.cannibalization.map((finding) => (
+                        <article className="cannibalization-card" key={finding.id}>
+                          <div className="seo-opportunity-top">
+                            <span className={`seo-priority ${finding.signal === "stronger" ? "high" : "medium"}`}>{finding.signal === "stronger" ? "Review first" : "Monitor"}</span>
+                            <span className="seo-opportunity-kind">{finding.pageCount} landing pages</span>
+                          </div>
+                          <b className="seo-opportunity-target">{finding.query}</b>
+                          <p>{finding.reason}</p>
+                          <div className="seo-opportunity-evidence">
+                            <span>{finding.totalImpressions.toLocaleString()} impressions</span>
+                            <span>{finding.totalClicks.toLocaleString()} clicks</span>
+                            <span>{(finding.distribution.leadingPageShare * 100).toFixed(0)}% leading page share</span>
+                          </div>
+                          <div className="cannibalization-pages">
+                            {finding.pages.map((page) => (
+                              <div key={page.url}>
+                                <span>{page.url}</span>
+                                <small>{page.impressions.toLocaleString()} impressions · position {page.position.toFixed(1)}</small>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="seo-opportunity-action"><b>Recommended review</b><span>{finding.recommendation}</span></div>
+                        </article>
+                      )) : <p>No potential query overlap met the minimum data thresholds in the returned rows. This is not a site-wide guarantee that cannibalization is absent.</p>}
+                      <small>These are review signals, not proof of a ranking conflict. Search Console returns a bounded top-row dataset.</small>
+                    </section>
+                    <section className="content-decay-tool" aria-labelledby="content-decay-title">
+                      <div className="seo-opportunities-heading">
+                        <div><b id="content-decay-title">Content decay monitor</b><span>Period-over-period declines in organic search performance.</span></div>
+                        <span>{report.contentDecay.findings.length} flagged</span>
+                      </div>
+                      <p className="content-decay-period">Compared with {report.contentDecay.previousRange.startDate} – {report.contentDecay.previousRange.endDate}</p>
+                      {report.contentDecay.findings.length ? report.contentDecay.findings.map((finding) => (
+                        <article className="content-decay-card" key={finding.id}>
+                          <div className="seo-opportunity-top">
+                            <span className={`seo-priority ${finding.signal === "stronger" ? "high" : "medium"}`}>{finding.signal === "stronger" ? "Priority review" : "Review"}</span>
+                          </div>
+                          <b className="seo-opportunity-target">{finding.url}</b>
+                          <div className="content-decay-comparison">
+                            <div><small>Previous clicks</small><b>{finding.previous.clicks.toLocaleString()}</b><small>{finding.previous.impressions.toLocaleString()} impressions</small></div>
+                            <div><small>Current clicks</small><b>{finding.current.clicks.toLocaleString()}</b><small>{finding.current.impressions.toLocaleString()} impressions</small></div>
+                            <div><small>Impressions change</small><b className="content-decay-negative">{(finding.changes.impressionsPercent * 100).toFixed(0)}%</b><small>Average position {finding.previous.position.toFixed(1)} → {finding.current.position.toFixed(1)}</small></div>
+                          </div>
+                          <p>{finding.reason}</p>
+                          <div className="seo-opportunity-action"><b>Recommended review</b><span>{finding.recommendation}</span></div>
+                        </article>
+                      )) : <p>No significant declines met the comparison thresholds for pages present in both periods.</p>}
+                      <small>{report.contentDecay.coverageNote} Declines can reflect seasonality, demand shifts or reporting changes; review before editing content.</small>
+                    </section>
+                    <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Opportunities use transparent product heuristics on the returned top rows; they are not ranking guarantees or traffic forecasts.</small>
                   </div>}
                   {googleStatus.error && <p className="integration-error">{googleStatus.error}</p>}
                   <div className="integration-actions">

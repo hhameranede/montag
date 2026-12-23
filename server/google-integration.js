@@ -1,3 +1,7 @@
+import { generateSeoOpportunities } from "./seo-opportunities.js";
+import { detectKeywordCannibalization } from "./keyword-cannibalization.js";
+import { detectSearchPerformanceDeclines } from "./search-performance-decline.js";
+
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
 const GSC_SITES_ENDPOINT = "https://www.googleapis.com/webmasters/v3/sites";
@@ -213,6 +217,73 @@ export async function discoverGoogleProperties(env, userId) {
   return { searchConsoleProperties, analyticsProperties, discoveredAt: now };
 }
 
+export async function inspectGoogleUrl(env, userId, params = {}) {
+  const { siteUrl, inspectionUrl } = params && typeof params === "object" ? params : {};
+  if (typeof siteUrl !== "string" || !siteUrl || typeof inspectionUrl !== "string" || inspectionUrl.length > 2048) {
+    throw new Error("invalid_inspection_request");
+  }
+
+  const authorizedProperty = await env.DB.prepare(
+    "SELECT external_id FROM google_properties WHERE user_id = ? AND provider = 'search_console' AND external_id = ? LIMIT 1",
+  ).bind(userId, siteUrl).first();
+  if (!authorizedProperty) throw new Error("google_property_not_authorized");
+
+  let target;
+  try {
+    target = new URL(inspectionUrl);
+  } catch {
+    throw new Error("invalid_inspection_url");
+  }
+  if (!["http:", "https:"].includes(target.protocol) || target.username || target.password || !target.hostname) {
+    throw new Error("invalid_inspection_url");
+  }
+  target.hash = "";
+
+  if (siteUrl.startsWith("sc-domain:")) {
+    const domain = siteUrl.slice("sc-domain:".length).toLowerCase();
+    const hostname = target.hostname.toLowerCase();
+    if (!domain || !(hostname === domain || hostname.endsWith(`.${domain}`))) {
+      throw new Error("inspection_url_outside_property");
+    }
+  } else {
+    let propertyUrl;
+    try {
+      propertyUrl = new URL(siteUrl);
+    } catch {
+      throw new Error("invalid_search_console_property");
+    }
+    if (!["http:", "https:"].includes(propertyUrl.protocol)
+      || target.origin !== propertyUrl.origin
+      || !target.href.startsWith(propertyUrl.href)) {
+      throw new Error("inspection_url_outside_property");
+    }
+  }
+
+  const accessToken = await getAccessToken(env, userId);
+  const payload = await fetchGoogleJson("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", accessToken, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ inspectionUrl: target.toString(), siteUrl, languageCode: "en-US" }),
+  });
+  const result = payload.inspectionResult || {};
+  const status = result.indexStatusResult || {};
+  return {
+    inspectionUrl: target.toString(),
+    inspectionResultLink: result.inspectionResultLink || null,
+    indexStatus: {
+      verdict: status.verdict || "UNKNOWN",
+      coverageState: status.coverageState || null,
+      robotsTxtState: status.robotsTxtState || null,
+      indexingState: status.indexingState || null,
+      pageFetchState: status.pageFetchState || null,
+      googleCanonical: status.googleCanonical || null,
+      userCanonical: status.userCanonical || null,
+      lastCrawlTime: status.lastCrawlTime || null,
+    },
+    richResultsVerdict: result.richResultsResult?.verdict || null,
+  };
+}
+
 export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
     throw new Error("invalid_report_date_range");
@@ -227,7 +298,15 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
 
   const accessToken = await getAccessToken(env, userId);
   const searchEndpoint = `${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
-  const [searchConsole, queryReport, pageReport, analytics] = await Promise.all([
+  const periodDays = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000) + 1;
+  const previousEnd = new Date(Date.parse(`${startDate}T00:00:00Z`) - 86_400_000);
+  const previousStart = new Date(previousEnd);
+  previousStart.setUTCDate(previousStart.getUTCDate() - periodDays + 1);
+  const previousRange = {
+    startDate: previousStart.toISOString().slice(0, 10),
+    endDate: previousEnd.toISOString().slice(0, 10),
+  };
+  const [searchConsole, queryReport, pageReport, previousPageReport, queryPageReport, analytics] = await Promise.all([
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -241,7 +320,17 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: 25 }),
+      body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: 25000 }),
+    }),
+    fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...previousRange, dimensions: ["page"], rowLimit: 25000 }),
+    }),
+    fetchGoogleJson(searchEndpoint, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["query", "page"], rowLimit: 25000 }),
     }),
     fetchGoogleJson(`https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(ga4PropertyId)}:runReport`, accessToken, {
       method: "POST",
@@ -281,7 +370,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       ctr: impressions ? clicks / impressions : 0,
       averagePosition: impressions ? weightedPosition / impressions : 0,
       queries: toSearchBreakdown(queryReport.rows),
-      pages: toSearchBreakdown(pageReport.rows),
+      pages: toSearchBreakdown(pageReport.rows).slice(0, 25),
       daily: searchRows.map((row) => ({
         date: row.keys?.[0] || "",
         clicks: Number(row.clicks || 0),
@@ -302,6 +391,17 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
         engagementRate: Number(row.metricValues?.[2]?.value || 0),
         conversions: Number(row.metricValues?.[3]?.value || 0),
       })),
+    },
+    opportunities: generateSeoOpportunities({
+      queries: toSearchBreakdown(queryReport.rows),
+      pages: toSearchBreakdown(pageReport.rows),
+      overallCtr: impressions ? clicks / impressions : 0,
+    }),
+    cannibalization: detectKeywordCannibalization(queryPageReport.rows),
+    contentDecay: {
+      previousRange,
+      findings: detectSearchPerformanceDeclines(pageReport.rows, previousPageReport.rows),
+      coverageNote: "Only URLs present in both returned Search Console page datasets are compared; this is not a complete site-wide audit.",
     },
   };
 }
@@ -334,10 +434,33 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     }
   }
 
+  if (url.pathname === "/api/google/inspect-url" && request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "invalid_inspection_request" }, 400);
+    }
+    try {
+      return json(await inspectGoogleUrl(env, session.user.id, body));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "google_url_inspection_failed";
+      const status = code === "invalid_inspection_request" || code === "invalid_inspection_url"
+        || code === "invalid_search_console_property" || code === "inspection_url_outside_property" ? 400
+        : code === "google_property_not_authorized" ? 403
+          : code === "google_access_denied" ? 401 : 502;
+      return json({ error: code }, status);
+    }
+  }
+
   if (url.pathname === "/api/google/report" && request.method === "GET") {
-    const endDate = url.searchParams.get("endDate") || new Date().toISOString().slice(0, 10);
-    const defaultStart = new Date(Date.now() - 27 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const startDate = url.searchParams.get("startDate") || defaultStart;
+    const defaultEndDate = new Date();
+    defaultEndDate.setUTCDate(defaultEndDate.getUTCDate() - 1);
+    const defaultStartDate = new Date(defaultEndDate);
+    defaultStartDate.setUTCDate(defaultStartDate.getUTCDate() - 27);
+    const endDate = url.searchParams.get("endDate") || defaultEndDate.toISOString().slice(0, 10);
+    const startDate = url.searchParams.get("startDate") || defaultStartDate.toISOString().slice(0, 10);
     const siteUrl = url.searchParams.get("site");
     const ga4PropertyId = url.searchParams.get("property");
     if (!siteUrl || !ga4PropertyId) return json({ error: "google_property_required" }, 400);
