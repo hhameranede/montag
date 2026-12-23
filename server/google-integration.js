@@ -315,6 +315,8 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     startDate: previousStart.toISOString().slice(0, 10),
     endDate: previousEnd.toISOString().slice(0, 10),
   };
+  const earliestHistoryDate = new Date(Date.now() - 487 * 86_400_000).toISOString().slice(0, 10);
+  const comparisonAvailable = previousRange.startDate >= earliestHistoryDate;
   const emptyReport = { rows: [] };
   const [searchConsole, queryReport, previousQueryReport, pageReport, previousPageReport, queryPageReport, analytics, countryReport, deviceReport] = await Promise.all([
     fetchGoogleJson(searchEndpoint, accessToken, {
@@ -327,7 +329,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ startDate, endDate, dimensions: ["query"], rowLimit: entitlements.limits.queryRows }),
     }),
-    entitlements.features.queryDecay ? fetchGoogleJson(searchEndpoint, accessToken, {
+    entitlements.features.queryDecay && comparisonAvailable ? fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...previousRange, dimensions: ["query"], rowLimit: entitlements.limits.queryRows }),
@@ -337,7 +339,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit: entitlements.limits.pageRows }),
     }),
-    entitlements.features.contentDecay ? fetchGoogleJson(searchEndpoint, accessToken, {
+    entitlements.features.contentDecay && comparisonAvailable ? fetchGoogleJson(searchEndpoint, accessToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...previousRange, dimensions: ["page"], rowLimit: entitlements.limits.pageRows }),
@@ -421,6 +423,7 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     },
     plan: entitlements,
     usage: { reports: usage || null },
+    comparisonAvailable,
     opportunities: generateSeoOpportunities({
       queries: toSearchBreakdown(queryReport.rows),
       pages: toSearchBreakdown(pageReport.rows),
@@ -430,12 +433,12 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
     contentDecay: {
       previousRange,
       findings: entitlements.features.contentDecay ? detectSearchPerformanceDeclines(pageReport.rows, previousPageReport.rows) : [],
-      coverageNote: "Only URLs present in both returned Search Console page datasets are compared; this is not a complete site-wide audit.",
+      coverageNote: comparisonAvailable ? "Only URLs present in both returned Search Console page datasets are compared; this is not a complete site-wide audit." : "The preceding comparison window is outside Google’s approximately 16-month Search Console history; no content-decay findings were calculated.",
     },
     queryDecay: {
       previousRange,
       findings: entitlements.features.queryDecay ? detectSearchQueryDeclines(queryReport.rows, previousQueryReport.rows) : [],
-      coverageNote: "Only queries present in both bounded top-query datasets are compared; this is not a complete query inventory.",
+      coverageNote: comparisonAvailable ? "Only queries present in both bounded top-query datasets are compared; this is not a complete query inventory." : "The preceding comparison window is outside Google’s approximately 16-month Search Console history; no query-decline findings were calculated.",
     },
     intentGroups: entitlements.features.searchIntent ? classifySearchIntent(toSearchBreakdown(queryReport.rows)) : [],
   };
