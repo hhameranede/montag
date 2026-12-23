@@ -4,7 +4,7 @@ This change introduces the first server-side account and workspace foundation. I
 
 ## Authentication design
 
-- Google OpenID Connect establishes account identity and the same authorization-code flow requests read-only access to Search Console and Google Analytics 4: openid, email, profile, webmasters.readonly, and analytics.readonly.
+- Google OpenID Connect establishes account identity only, requesting `openid email profile`. Search Console and Google Analytics 4 access is a separate, optional consent step after the OrgaRank session exists.
 - The identity sign-in flow does not request offline access or analytics scopes. The separate Google data connection requests only the read-only scopes `webmasters.readonly` and `analytics.readonly`, with offline access for server-side refresh. No write scopes are requested.
 - The OAuth authorization-code flow uses state bound to a short-lived HttpOnly browser cookie, nonce, PKCE (S256), a one-time state record, and server-side ID-token signature/claim verification against Google's JWKS.
 - The stable Google sub claim is the identity key; email is a mutable profile attribute.
@@ -35,7 +35,7 @@ This change introduces the first server-side account and workspace foundation. I
 ## Not yet implemented
 
 - Email/password signup, password reset, email verification, and account recovery.
-- Search Analytics and GA4 Data API report ingestion, property-to-site matching, and dashboard reporting.
+- Query/page-level reporting, historical data ingestion, property-to-site matching, and a complete customer-facing analytics dashboard.
 - Workspace switching/invitations, billing, and account deletion.
 
 
