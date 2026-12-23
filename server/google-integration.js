@@ -442,6 +442,15 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
 
 export async function handleGoogleIntegrationRequest(request, env, session) {
   const url = new URL(request.url);
+  const plan = getPlanEntitlements(session.user.plan?.key);
+  if (url.pathname === "/api/google/usage" && request.method === "GET") {
+    const [reports, urlInspections] = await Promise.all([
+      readMonthlyQuota(env.DB, session.user.id, "reports", plan.limits.reportsPerMonth),
+      readMonthlyQuota(env.DB, session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
+    ]);
+    return json({ plan, usage: { reports, urlInspections } });
+  }
+
   if (url.pathname === "/api/google/status" && request.method === "GET") {
     const connection = await readConnection(env, session.user.id);
     if (!connection) return json({ connected: false, searchConsoleProperties: [], analyticsProperties: [] });
@@ -476,15 +485,23 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     } catch {
       return json({ error: "invalid_inspection_request" }, 400);
     }
+    if (!plan.features.urlInspection) return json({ error: "feature_not_in_plan", requiredPlan: "developer" }, 403);
     try {
-      return json(await inspectGoogleUrl(env, session.user.id, body));
+      let usage;
+      const result = await inspectGoogleUrl(env, session.user.id, body, {
+        beforeGoogleRequest: async () => {
+          usage = await consumeMonthlyQuota(env.DB, session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth);
+        },
+      });
+      return json({ ...result, usage });
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_url_inspection_failed";
       const status = code === "invalid_inspection_request" || code === "invalid_inspection_url"
         || code === "invalid_search_console_property" || code === "inspection_url_outside_property" ? 400
-        : code === "google_property_not_authorized" ? 403
-          : code === "google_access_denied" ? 401 : 502;
-      return json({ error: code }, status);
+        : code === "google_property_not_authorized" || code === "feature_not_in_plan" ? 403
+          : code === "monthly_quota_exceeded" ? 429
+            : code === "google_access_denied" ? 401 : 502;
+      return json({ error: code, ...(code === "monthly_quota_exceeded" ? { limit: plan.limits.urlInspectionsPerMonth } : {}) }, status);
     }
   }
 
@@ -499,10 +516,16 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     const ga4PropertyId = url.searchParams.get("property");
     if (!siteUrl || !ga4PropertyId) return json({ error: "google_property_required" }, 400);
     try {
-      return json(await getGoogleAnalyticsReport(env, session.user.id, { siteUrl, ga4PropertyId, startDate, endDate }));
+      return json(await getGoogleAnalyticsReport(env, session.user.id, {
+        siteUrl, ga4PropertyId, startDate, endDate, plan: plan.key,
+        beforeGoogleRequest: () => consumeMonthlyQuota(env.DB, session.user.id, "reports", plan.limits.reportsPerMonth),
+      }));
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_report_failed";
-      return json({ error: code }, code === "invalid_report_date_range" ? 400 : code === "google_property_not_authorized" ? 403 : 502);
+      const status = code === "invalid_report_date_range" ? 400
+        : code === "google_property_not_authorized" || code === "plan_report_range_exceeded" ? 403
+          : code === "monthly_quota_exceeded" ? 429 : 502;
+      return json({ error: code, ...(code === "plan_report_range_exceeded" ? { maxReportDays: plan.maxReportDays } : {}) }, status);
     }
   }
 
