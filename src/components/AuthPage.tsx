@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowIcon, Brand, CheckIcon, GridIcon } from "./Brand";
 import { buildDailyTrend } from "../lib/daily-trends.js";
+import { buildCsv } from "../lib/report-export.js";
 
 type AuthState = {
   authenticated: boolean;
@@ -108,6 +109,10 @@ export default function AuthPage() {
   const [loadingReport, setLoadingReport] = useState(false);
   const [reportWindow, setReportWindow] = useState("28");
   const [trendMetric, setTrendMetric] = useState<"clicks" | "impressions" | "sessions">("clicks");
+  const [queryFilter, setQueryFilter] = useState("");
+  const [pageFilter, setPageFilter] = useState("");
+  const [querySort, setQuerySort] = useState<"clicks" | "impressions" | "ctr" | "position">("clicks");
+  const [pageSort, setPageSort] = useState<"clicks" | "impressions" | "ctr" | "position">("clicks");
   const [inspectingUrl, setInspectingUrl] = useState("");
   const [urlInspections, setUrlInspections] = useState<Record<string, UrlInspectionResult>>({});
   const [inspectionError, setInspectionError] = useState("");
@@ -174,6 +179,24 @@ export default function AuthPage() {
     } finally {
       setLoadingReport(false);
     }
+  }
+
+  function downloadCsv(filename: string, rows: GoogleSearchBreakdown[]) {
+    const columns: Array<{ key: keyof GoogleSearchBreakdown; label: string }> = [
+      { key: "name", label: "Query or page" },
+      { key: "clicks", label: "Clicks" },
+      { key: "impressions", label: "Impressions" },
+      { key: "ctr", label: "CTR" },
+      { key: "position", label: "Average position" },
+    ];
+    const csv = buildCsv(rows, columns);
+    const blob = new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(objectUrl);
   }
 
   async function inspectUrl(url: string) {
@@ -297,6 +320,12 @@ export default function AuthPage() {
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
   const trendLabel = trendMetric === "clicks" ? "Search clicks" : trendMetric === "impressions" ? "Search impressions" : "GA4 sessions";
+  const sortedQueries = report ? [...report.searchConsole.queries]
+    .filter((item) => item.name.toLowerCase().includes(queryFilter.trim().toLowerCase()))
+    .sort((a, b) => b[querySort] - a[querySort] || a.name.localeCompare(b.name)) : [];
+  const sortedPages = report ? [...report.searchConsole.pages]
+    .filter((item) => item.name.toLowerCase().includes(pageFilter.trim().toLowerCase()))
+    .sort((a, b) => b[pageSort] - a[pageSort] || a.name.localeCompare(b.name)) : [];
 
   return (
     <main className="auth-page">
@@ -387,13 +416,31 @@ export default function AuthPage() {
                     </section>
                     <div className="integration-breakdowns">
                       <section className="integration-breakdown">
-                        <b>Top search queries</b>
-                        {report.searchConsole.queries.length ? <div className="integration-table-wrap"><table><thead><tr><th>Query</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{report.searchConsole.queries.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No query rows were returned for this period.</p>}
+                        <div className="integration-breakdown-heading">
+                          <div><b>Top search queries</b><small>{sortedQueries.length} of {report.searchConsole.queries.length} shown</small></div>
+                          <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-queries.csv", sortedQueries)} disabled={!sortedQueries.length}>Export CSV</button>
+                        </div>
+                        <div className="report-table-controls">
+                          <input type="search" aria-label="Filter search queries" placeholder="Filter queries…" value={queryFilter} onChange={(event) => setQueryFilter(event.target.value)} />
+                          <select aria-label="Sort search queries" value={querySort} onChange={(event) => setQuerySort(event.target.value as typeof querySort)}>
+                            <option value="clicks">Sort: clicks</option><option value="impressions">Sort: impressions</option><option value="ctr">Sort: CTR</option><option value="position">Sort: position</option>
+                          </select>
+                        </div>
+                        {sortedQueries.length ? <div className="integration-table-wrap"><table><thead><tr><th>Query</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{sortedQueries.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No query rows were returned for this period.</p>}
                       </section>
                       <section className="integration-breakdown">
-                        <b>Top pages</b>
+                        <div className="integration-breakdown-heading">
+                          <div><b>Top pages</b><small>{sortedPages.length} of {report.searchConsole.pages.length} shown</small></div>
+                          <button className="report-export-button" type="button" onClick={() => downloadCsv("orgarank-search-pages.csv", sortedPages)} disabled={!sortedPages.length}>Export CSV</button>
+                        </div>
+                        <div className="report-table-controls">
+                          <input type="search" aria-label="Filter pages" placeholder="Filter page URLs…" value={pageFilter} onChange={(event) => setPageFilter(event.target.value)} />
+                          <select aria-label="Sort pages" value={pageSort} onChange={(event) => setPageSort(event.target.value as typeof pageSort)}>
+                            <option value="clicks">Sort: clicks</option><option value="impressions">Sort: impressions</option><option value="ctr">Sort: CTR</option><option value="position">Sort: position</option>
+                          </select>
+                        </div>
                         <small>Inspect URL checks Google's indexed version only; it does not test the live page or request indexing. Each inspection uses Google's URL Inspection quota.</small>
-                        {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th><th>Google index</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td><td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
+                        {sortedPages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th><th>Google index</th></tr></thead><tbody>{sortedPages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td><td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
                         {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
                         {Object.entries(urlInspections).map(([url, result]) => (
                           <article className="url-inspection-result" key={url}>
