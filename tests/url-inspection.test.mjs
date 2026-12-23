@@ -232,8 +232,6 @@ test("bulk URL inspection is Pro-only and rejects batches larger than twenty", a
   assert.equal(proResponse.status, 400);
   assert.equal((await proResponse.json()).maxBatchSize, 20);
 });
-)).maxBatchSize, 20);
-});
 
 
 test("Google token refresh failures do not consume report or URL inspection quota", async () => {
