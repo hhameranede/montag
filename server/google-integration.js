@@ -150,8 +150,11 @@ export async function saveGoogleOAuthConnection(env, userId, tokenPayload) {
   ).run();
 }
 
-async function fetchGoogleJson(url, accessToken) {
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+async function fetchGoogleJson(url, accessToken, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: { Authorization: `Bearer ${accessToken}`, ...(options.headers || {}) },
+  });
   if (!response.ok) {
     if (response.status === 401) throw new Error("google_access_denied");
     throw new Error("google_property_discovery_failed");
@@ -210,6 +213,75 @@ export async function discoverGoogleProperties(env, userId) {
   return { searchConsoleProperties, analyticsProperties, discoveredAt: now };
 }
 
+export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate }) {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(endDate) || startDate > endDate) {
+    throw new Error("invalid_report_date_range");
+  }
+  const [site, property] = await Promise.all([
+    env.DB.prepare("SELECT external_id FROM google_properties WHERE user_id = ? AND provider = 'search_console' AND external_id = ? LIMIT 1")
+      .bind(userId, siteUrl).first(),
+    env.DB.prepare("SELECT external_id FROM google_properties WHERE user_id = ? AND provider = 'analytics' AND external_id = ? LIMIT 1")
+      .bind(userId, ga4PropertyId).first(),
+  ]);
+  if (!site || !property) throw new Error("google_property_not_authorized");
+
+  const accessToken = await getAccessToken(env, userId);
+  const [searchConsole, analytics] = await Promise.all([
+    fetchGoogleJson(`${GSC_SITES_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, dimensions: ["date"], rowLimit: 25000 }),
+    }),
+    fetchGoogleJson(`https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(ga4PropertyId)}:runReport`, accessToken, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dateRanges: [{ startDate, endDate }],
+        dimensions: [{ name: "date" }],
+        metrics: [{ name: "sessions" }, { name: "totalUsers" }, { name: "engagementRate" }, { name: "conversions" }],
+        limit: "10000",
+      }),
+    }),
+  ]);
+
+  const searchRows = searchConsole.rows || [];
+  const clicks = searchRows.reduce((total, row) => total + Number(row.clicks || 0), 0);
+  const impressions = searchRows.reduce((total, row) => total + Number(row.impressions || 0), 0);
+  const weightedPosition = searchRows.reduce((total, row) => total + Number(row.position || 0) * Number(row.impressions || 0), 0);
+  const analyticsTotals = analytics.totals?.[0]?.metricValues || [];
+  const metricValue = (index) => Number(analyticsTotals[index]?.value || 0);
+
+  return {
+    range: { startDate, endDate },
+    searchConsole: {
+      clicks,
+      impressions,
+      ctr: impressions ? clicks / impressions : 0,
+      averagePosition: impressions ? weightedPosition / impressions : 0,
+      daily: searchRows.map((row) => ({
+        date: row.keys?.[0] || "",
+        clicks: Number(row.clicks || 0),
+        impressions: Number(row.impressions || 0),
+        ctr: Number(row.ctr || 0),
+        position: Number(row.position || 0),
+      })),
+    },
+    analytics: {
+      sessions: metricValue(0),
+      users: metricValue(1),
+      engagementRate: metricValue(2),
+      conversions: metricValue(3),
+      daily: (analytics.rows || []).map((row) => ({
+        date: row.dimensionValues?.[0]?.value || "",
+        sessions: Number(row.metricValues?.[0]?.value || 0),
+        users: Number(row.metricValues?.[1]?.value || 0),
+        engagementRate: Number(row.metricValues?.[2]?.value || 0),
+        conversions: Number(row.metricValues?.[3]?.value || 0),
+      })),
+    },
+  };
+}
+
 export async function handleGoogleIntegrationRequest(request, env, session) {
   const url = new URL(request.url);
   if (url.pathname === "/api/google/status" && request.method === "GET") {
@@ -235,6 +307,21 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_property_discovery_failed";
       return json({ error: code }, code === "google_connection_missing" ? 409 : 502);
+    }
+  }
+
+  if (url.pathname === "/api/google/report" && request.method === "GET") {
+    const endDate = url.searchParams.get("endDate") || new Date().toISOString().slice(0, 10);
+    const defaultStart = new Date(Date.now() - 27 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const startDate = url.searchParams.get("startDate") || defaultStart;
+    const siteUrl = url.searchParams.get("site");
+    const ga4PropertyId = url.searchParams.get("property");
+    if (!siteUrl || !ga4PropertyId) return json({ error: "google_property_required" }, 400);
+    try {
+      return json(await getGoogleAnalyticsReport(env, session.user.id, { siteUrl, ga4PropertyId, startDate, endDate }));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "google_report_failed";
+      return json({ error: code }, code === "invalid_report_date_range" ? 400 : code === "google_property_not_authorized" ? 403 : 502);
     }
   }
 
