@@ -173,11 +173,12 @@ test("account deletion retains a pseudonymous grant record and clears the sessio
   assert.equal(response.status, 200);
   assert.equal((await response.json()).deleted, true);
   assert.match(response.headers.get("set-cookie"), /Max-Age=0/);
-  assert.equal(statements.length, 3);
+  assert.equal(statements.length, 4);
   assert.match(statements[0].sql, /INSERT INTO free_grant_claims/);
   assert.match(statements[0].sql, /account_deleted_at/);
-  assert.match(statements[1].sql, /DELETE FROM workspaces/);
-  assert.match(statements[2].sql, /DELETE FROM users/);
+  assert.match(statements[1].sql, /UPDATE plan_usage SET retention_expires_at/);
+  assert.match(statements[2].sql, /DELETE FROM workspaces/);
+  assert.match(statements[3].sql, /DELETE FROM users/);
 });
 
 
