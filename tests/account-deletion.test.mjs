@@ -16,7 +16,7 @@ test("Google subject abuse key is stable and does not contain the source identif
 
 test("free grant eligibility is not restored by an account recreation tombstone", async () => {
   const existing = {
-    free_grant_claimed_at: "2026-12-23T12:00:00.000Z",
+    free_grant_claimed_at: null,
     account_deleted_at: "2026-12-23T12:00:00.000Z",
     retention_expires_at: "2028-12-22T12:00:00.000Z",
   };
@@ -178,4 +178,27 @@ test("account deletion retains a pseudonymous grant record and clears the sessio
   assert.match(statements[0].sql, /account_deleted_at/);
   assert.match(statements[1].sql, /DELETE FROM workspaces/);
   assert.match(statements[2].sql, /DELETE FROM users/);
+});
+
+
+test("an active account cannot claim the same one-time free allowance twice", async () => {
+  const existing = {
+    free_grant_claimed_at: "2026-12-23T12:00:00.000Z",
+    account_deleted_at: null,
+    retention_expires_at: null,
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            run: async () => ({ success: true }),
+            first: async () => sql.includes("SELECT free_grant_claimed_at") ? existing : null,
+          };
+        },
+      };
+    },
+  };
+  const result = await ensureFreeGrantClaim({ DB: db }, "google-subject-claimed");
+  assert.equal(result.freeGrantEligible, false);
 });
