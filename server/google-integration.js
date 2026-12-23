@@ -217,6 +217,72 @@ export async function discoverGoogleProperties(env, userId) {
   return { searchConsoleProperties, analyticsProperties, discoveredAt: now };
 }
 
+export async function inspectGoogleUrl(env, userId, { siteUrl, inspectionUrl }) {
+  if (typeof siteUrl !== "string" || !siteUrl || typeof inspectionUrl !== "string" || inspectionUrl.length > 2048) {
+    throw new Error("invalid_inspection_request");
+  }
+
+  const authorizedProperty = await env.DB.prepare(
+    "SELECT external_id FROM google_properties WHERE user_id = ? AND provider = 'search_console' AND external_id = ? LIMIT 1",
+  ).bind(userId, siteUrl).first();
+  if (!authorizedProperty) throw new Error("google_property_not_authorized");
+
+  let target;
+  try {
+    target = new URL(inspectionUrl);
+  } catch {
+    throw new Error("invalid_inspection_url");
+  }
+  if (!["http:", "https:"].includes(target.protocol) || target.username || target.password || !target.hostname) {
+    throw new Error("invalid_inspection_url");
+  }
+  target.hash = "";
+
+  if (siteUrl.startsWith("sc-domain:")) {
+    const domain = siteUrl.slice("sc-domain:".length).toLowerCase();
+    const hostname = target.hostname.toLowerCase();
+    if (!domain || !(hostname === domain || hostname.endsWith(`.${domain}`))) {
+      throw new Error("inspection_url_outside_property");
+    }
+  } else {
+    let propertyUrl;
+    try {
+      propertyUrl = new URL(siteUrl);
+    } catch {
+      throw new Error("invalid_search_console_property");
+    }
+    if (!["http:", "https:"].includes(propertyUrl.protocol)
+      || target.origin !== propertyUrl.origin
+      || !target.href.startsWith(propertyUrl.href)) {
+      throw new Error("inspection_url_outside_property");
+    }
+  }
+
+  const accessToken = await getAccessToken(env, userId);
+  const payload = await fetchGoogleJson("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", accessToken, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ inspectionUrl: target.toString(), siteUrl, languageCode: "en-US" }),
+  });
+  const result = payload.inspectionResult || {};
+  const status = result.indexStatusResult || {};
+  return {
+    inspectionUrl: target.toString(),
+    inspectionResultLink: result.inspectionResultLink || null,
+    indexStatus: {
+      verdict: status.verdict || "UNKNOWN",
+      coverageState: status.coverageState || null,
+      robotsTxtState: status.robotsTxtState || null,
+      indexingState: status.indexingState || null,
+      pageFetchState: status.pageFetchState || null,
+      googleCanonical: status.googleCanonical || null,
+      userCanonical: status.userCanonical || null,
+      lastCrawlTime: status.lastCrawlTime || null,
+    },
+    richResultsVerdict: result.richResultsResult?.verdict || null,
+  };
+}
+
 export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
     throw new Error("invalid_report_date_range");
@@ -364,6 +430,21 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_property_discovery_failed";
       return json({ error: code }, code === "google_connection_missing" ? 409 : 502);
+    }
+  }
+
+  if (url.pathname === "/api/google/inspect-url" && request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
+    try {
+      const body = await request.json();
+      return json(await inspectGoogleUrl(env, session.user.id, body));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "google_url_inspection_failed";
+      const status = code === "invalid_inspection_request" || code === "invalid_inspection_url"
+        || code === "invalid_search_console_property" || code === "inspection_url_outside_property" ? 400
+        : code === "google_property_not_authorized" ? 403
+          : code === "google_access_denied" ? 401 : 502;
+      return json({ error: code }, status);
     }
   }
 
