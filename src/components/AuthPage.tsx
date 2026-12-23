@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowIcon, Brand, CheckIcon, GridIcon } from "./Brand";
+import { buildDailyTrend } from "../lib/daily-trends.js";
 
 type AuthState = {
   authenticated: boolean;
@@ -72,8 +73,15 @@ type GoogleReport = {
     averagePosition: number;
     queries: GoogleSearchBreakdown[];
     pages: GoogleSearchBreakdown[];
+    daily: Array<{ date: string; clicks: number; impressions: number; ctr: number; position: number }>;
   };
-  analytics: { sessions: number; users: number; engagementRate: number; conversions: number };
+  analytics: {
+    sessions: number;
+    users: number;
+    engagementRate: number;
+    conversions: number;
+    daily: Array<{ date: string; sessions: number; users: number; engagementRate: number; conversions: number }>;
+  };
   opportunities: SeoOpportunity[];
   cannibalization: CannibalizationFinding[];
   contentDecay: {
@@ -99,6 +107,7 @@ export default function AuthPage() {
   const [report, setReport] = useState<GoogleReport | null>(null);
   const [loadingReport, setLoadingReport] = useState(false);
   const [reportWindow, setReportWindow] = useState("28");
+  const [trendMetric, setTrendMetric] = useState<"clicks" | "impressions" | "sessions">("clicks");
   const [inspectingUrl, setInspectingUrl] = useState("");
   const [urlInspections, setUrlInspections] = useState<Record<string, UrlInspectionResult>>({});
   const [inspectionError, setInspectionError] = useState("");
@@ -275,6 +284,19 @@ export default function AuthPage() {
     google_connect_failed: "Google data connection could not be completed. Please try again.",
   };
   const workspace = auth?.workspaces?.[0];
+  const trendData = report ? buildDailyTrend({
+    range: report.range,
+    searchConsoleDaily: report.searchConsole.daily,
+    analyticsDaily: report.analytics.daily,
+    metric: trendMetric,
+  }) : [];
+  const trendMax = Math.max(1, ...trendData.map((point) => point.value));
+  const trendPoints = trendData.map((point, index) => {
+    const x = trendData.length < 2 ? 360 : 18 + (index / (trendData.length - 1)) * 684;
+    const y = 144 - (point.value / trendMax) * 112;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const trendLabel = trendMetric === "clicks" ? "Search clicks" : trendMetric === "impressions" ? "Search impressions" : "GA4 sessions";
 
   return (
     <main className="auth-page">
@@ -342,6 +364,27 @@ export default function AuthPage() {
                   {report && <div className="integration-report">
                     <div><b>Search Console</b><span>{report.searchConsole.clicks.toLocaleString()} clicks</span><small>{report.searchConsole.impressions.toLocaleString()} impressions · {(report.searchConsole.ctr * 100).toFixed(1)}% CTR · position {report.searchConsole.averagePosition.toFixed(1)}</small></div>
                     <div><b>Google Analytics 4</b><span>{report.analytics.sessions.toLocaleString()} sessions</span><small>{report.analytics.users.toLocaleString()} users · {(report.analytics.engagementRate * 100).toFixed(1)}% engagement · {report.analytics.conversions.toLocaleString()} conversions</small></div>
+                    <section className="trend-panel" aria-labelledby="trend-panel-title">
+                      <div className="trend-panel-heading">
+                        <div><b id="trend-panel-title">Performance trend</b><small>Daily activity across the selected reporting period.</small></div>
+                        <div className="trend-metric-switch" role="group" aria-label="Choose trend metric">
+                          <button type="button" aria-pressed={trendMetric === "clicks"} onClick={() => setTrendMetric("clicks")}>Clicks</button>
+                          <button type="button" aria-pressed={trendMetric === "impressions"} onClick={() => setTrendMetric("impressions")}>Impressions</button>
+                          <button type="button" aria-pressed={trendMetric === "sessions"} onClick={() => setTrendMetric("sessions")}>Sessions</button>
+                        </div>
+                      </div>
+                      <div className="trend-chart-summary"><b>{trendLabel}</b><span>{trendData.reduce((sum, point) => sum + point.value, 0).toLocaleString()} total</span></div>
+                      {trendData.length ? (
+                        <svg className="trend-chart" viewBox="0 0 720 172" role="img" aria-label={`${trendLabel} daily trend from ${trendData[0].date} to ${trendData[trendData.length - 1].date}`}>
+                          <line x1="18" y1="32" x2="702" y2="32" />
+                          <line x1="18" y1="88" x2="702" y2="88" />
+                          <line x1="18" y1="144" x2="702" y2="144" />
+                          <polyline points={trendPoints} />
+                        </svg>
+                      ) : <p className="trend-empty">No daily data is available for this metric in the selected period.</p>}
+                      {trendData.length > 0 && <div className="trend-chart-dates"><span>{new Date(`${trendData[0].date}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}</span><span>{new Date(`${trendData[trendData.length - 1].date}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}</span></div>}
+                      <small className="trend-chart-note">Dates without a returned Google row are shown as zero. Use the metric switch to compare Search Console and GA4 trends.</small>
+                    </section>
                     <div className="integration-breakdowns">
                       <section className="integration-breakdown">
                         <b>Top search queries</b>
