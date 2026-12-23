@@ -483,3 +483,16 @@ button:focus-visible, a:focus-visible { outline: 3px solid #89a85d; outline-offs
 .integration-report b { color: #46544a; font-size: 10px; }
 .integration-report span { color: #273a32; font-size: 15px; font-weight: 750; }
 .integration-report small { color: #8b968d; font-size: 8px; line-height: 1.6; }
+
+.integration-breakdowns { display: grid; gap: 14px; min-width: 0; }
+.integration-breakdown { display: grid; gap: 7px; min-width: 0; }
+.integration-breakdown > b { font-size: 10px; color: #46544a; }
+.integration-breakdown > p { margin: 0; color: #8b968d; font-size: 9px; }
+.integration-table-wrap { width: 100%; overflow-x: auto; border: 1px solid #e7ece4; border-radius: 5px; background: #fff; }
+.integration-table-wrap table { width: 100%; border-collapse: collapse; font-size: 9px; text-align: left; }
+.integration-table-wrap th, .integration-table-wrap td { padding: 7px 8px; border-bottom: 1px solid #edf0eb; white-space: nowrap; }
+.integration-table-wrap th { color: #7f8d81; background: #f7f9f5; font-weight: 650; }
+.integration-table-wrap td { color: #526157; }
+.integration-table-wrap td:first-child { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.integration-table-wrap tr:last-child td { border-bottom: 0; }
+.integration-table-wrap a { color: #526b3d; text-decoration: none; }
