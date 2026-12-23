@@ -7,6 +7,7 @@ import {
   isSameOriginMutation,
   parseCookies,
   sha256Hex,
+  handleAuthRequest,
 } from "../server/auth.js";
 
 test("SHA-256 hashes session material deterministically", async () => {
