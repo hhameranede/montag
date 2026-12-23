@@ -11,7 +11,7 @@ MIGRATION = ROOT / "migrations/0006_oauth_start_rate_limits.sql"
 
 def extract_rate_limit_sql():
     match = re.search(
-        r"env\\.DB\\.prepare\\(\\s*`(?P<sql>\\s*INSERT INTO oauth_start_rate_limits.*?RETURNING request_count)`\\s*\\)\\s*\\.bind",
+        r"env\.DB\.prepare\(\s*`(?P<sql>\s*INSERT INTO oauth_start_rate_limits.*?RETURNING request_count)`\s*\)\s*\.bind",
         AUTH_SOURCE,
         re.DOTALL,
     )
@@ -22,7 +22,7 @@ def extract_rate_limit_sql():
 
 def extract_cleanup_sql():
     match = re.search(
-        r'env\\.DB\\.prepare\\("(DELETE FROM oauth_start_rate_limits WHERE window_start <= \\?)"\\)',
+        r'env\.DB\.prepare\("(DELETE FROM oauth_start_rate_limits WHERE window_start <= \?)"\)',
         WORKER_SOURCE,
     )
     if not match:
@@ -36,8 +36,8 @@ class OAuthRateLimitSQLiteTests(unittest.TestCase):
         self.db.executescript(MIGRATION.read_text())
         self.rate_limit_sql = extract_rate_limit_sql()
         self.cleanup_sql = extract_cleanup_sql()
-        self.limit = int(re.search(r"const OAUTH_START_RATE_LIMIT = (\\d+);", AUTH_SOURCE).group(1))
-        self.window_ms = int(re.search(r"const OAUTH_START_WINDOW_MS = (\\d+) \\* 60 \\* 1000;", AUTH_SOURCE).group(1))
+        self.limit = int(re.search(r"const OAUTH_START_RATE_LIMIT = (\d+);", AUTH_SOURCE).group(1))
+        self.window_ms = int(re.search(r"const OAUTH_START_WINDOW_MS = (\d+) \* 60 \* 1000;", AUTH_SOURCE).group(1))
 
     def tearDown(self):
         self.db.close()
@@ -83,8 +83,8 @@ class OAuthRateLimitSQLiteTests(unittest.TestCase):
         self.assertEqual(self.consume("hashed-ip-b", now)[0], 1)
 
     def test_login_and_connect_share_the_same_rate_limit_helper(self):
-        self.assertRegex(AUTH_SOURCE, r"beginGoogleLogin\\(request, env\\).*?beginGoogleOAuth\\(request, env, \"login\"\\)",)
-        self.assertRegex(AUTH_SOURCE, r"beginGoogleConnect\\(request, env, session\\).*?beginGoogleOAuth\\(request, env, \"connect\", session\\.user\\.id\\)",)
+        self.assertIn('return beginGoogleOAuth(request, env, "login")', AUTH_SOURCE)
+        self.assertIn('return beginGoogleOAuth(request, env, "connect", session.user.id)', AUTH_SOURCE)
         self.assertIn("consumeOAuthStartRateLimit(env, request)", AUTH_SOURCE)
 
     def test_cleanup_deletes_at_24_hour_boundary_and_retains_newer_rows(self):
