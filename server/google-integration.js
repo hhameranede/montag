@@ -436,8 +436,13 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
 
   if (url.pathname === "/api/google/inspect-url" && request.method === "POST") {
     if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
+    let body;
     try {
-      const body = await request.json();
+      body = await request.json();
+    } catch {
+      return json({ error: "invalid_inspection_request" }, 400);
+    }
+    try {
       return json(await inspectGoogleUrl(env, session.user.id, body));
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_url_inspection_failed";
