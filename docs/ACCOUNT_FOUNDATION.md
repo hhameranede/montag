@@ -5,12 +5,12 @@ This change introduces the first server-side account and workspace foundation. I
 ## Authentication design
 
 - Google OpenID Connect establishes account identity and the same authorization-code flow requests read-only access to Search Console and Google Analytics 4: openid, email, profile, webmasters.readonly, and analytics.readonly.
-- The Google consent screen is presented during sign-in so the user can approve identity plus both analytics data sources together. No write scopes are requested.
+- The identity sign-in flow does not request offline access or analytics scopes. The separate Google data connection requests only the read-only scopes `webmasters.readonly` and `analytics.readonly`, with offline access for server-side refresh. No write scopes are requested.
 - The OAuth authorization-code flow uses state bound to a short-lived HttpOnly browser cookie, nonce, PKCE (S256), a one-time state record, and server-side ID-token signature/claim verification against Google's JWKS.
 - The stable Google sub claim is the identity key; email is a mutable profile attribute.
 - Session tokens are opaque, stored only as SHA-256 hashes, and delivered in a __Host- Secure, HttpOnly, SameSite=Lax cookie.
 - First sign-in creates one personal workspace with an owner membership.
-- Google access and refresh tokens are stored only server-side, encrypted with AES-256-GCM using the Worker secret `GOOGLE_TOKEN_ENCRYPTION_KEY`; plaintext tokens are never returned to the browser.
+- Only the optional Google data connection stores access and refresh tokens server-side, encrypted with AES-256-GCM using the Worker secret `GOOGLE_TOKEN_ENCRYPTION_KEY`; identity sign-in does not require this secret and plaintext tokens are never returned to the browser.
 - The Worker refreshes expired access tokens server-side, discovers Search Console sites and GA4 properties, and retrieves date-range reports from the Search Analytics and GA4 Data APIs. Property IDs are checked against the authenticated user's discovered inventory before report requests.
 - Users can revoke the connection from the authenticated workspace; local encrypted credentials and discovered property records are deleted.
 
@@ -37,3 +37,12 @@ This change introduces the first server-side account and workspace foundation. I
 - Email/password signup, password reset, email verification, and account recovery.
 - Search Analytics and GA4 Data API report ingestion, property-to-site matching, and dashboard reporting.
 - Workspace switching/invitations, billing, and account deletion.
+
+
+## Public launch OAuth separation — implementation in progress
+
+- Identity-only Google sign-in must be usable independently of Search Console and Analytics consent.
+- OAuth state records distinguish `login` from `connect`; the connect state is bound to the authenticated OrgaRank user.
+- The Google data callback verifies that the connected Google subject matches the signed-in OrgaRank identity before storing encrypted tokens.
+- Migration `0003_separate_google_data_consent.sql` adds the OAuth purpose and user binding. It must be applied to Production D1 before deploying code that reads these columns.
+- This implementation remains on its review branch until tests pass and the owner approves the next release steps. No Production migration or deployment is included.
