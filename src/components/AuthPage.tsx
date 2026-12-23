@@ -232,7 +232,7 @@ export default function AuthPage() {
             ) : (
               <a className="auth-primary" href="/api/auth/google/start"><span className="google-mark">G</span> Continue with Google <ArrowIcon /></a>
             )}
-            <p className="auth-legal">By continuing, you agree to use OrgaRank in accordance with its terms and privacy policy.</p>
+            <p className="auth-legal">By continuing, you agree to our <a href="/terms.html">Terms of Service</a> and acknowledge our <a href="/privacy.html">Privacy Policy</a>.</p>
           </>
         )}
       </section>
