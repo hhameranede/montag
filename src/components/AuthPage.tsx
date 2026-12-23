@@ -17,6 +17,15 @@ type GoogleStatus = {
   error?: string;
 };
 type GoogleSearchBreakdown = { name: string; clicks: number; impressions: number; ctr: number; position: number };
+type SeoOpportunity = {
+  id: string;
+  type: "striking_distance" | "ctr_review" | "page_visibility";
+  priority: "high" | "medium";
+  target: string;
+  evidence: { clicks: number; impressions: number; ctr: number; position: number; propertyCtr?: number };
+  reason: string;
+  nextStep: string;
+};
 type GoogleReport = {
   range: { startDate: string; endDate: string };
   searchConsole: {
@@ -28,6 +37,7 @@ type GoogleReport = {
     pages: GoogleSearchBreakdown[];
   };
   analytics: { sessions: number; users: number; engagementRate: number; conversions: number };
+  opportunities: SeoOpportunity[];
 };
 
 export default function AuthPage() {
@@ -255,7 +265,31 @@ export default function AuthPage() {
                         {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
                       </section>
                     </div>
-                    <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Search Console returns its top rows for each dimension.</small>
+                    <section className="seo-opportunities" aria-labelledby="seo-opportunities-title">
+                      <div className="seo-opportunities-heading">
+                        <div><b id="seo-opportunities-title">SEO opportunities</b><span>Priorities generated from this property's actual Search Console data.</span></div>
+                        <span>{report.opportunities.length} found</span>
+                      </div>
+                      {report.opportunities.length ? report.opportunities.map((item) => (
+                        <article className="seo-opportunity" key={item.id}>
+                          <div className="seo-opportunity-top">
+                            <span className={`seo-priority ${item.priority}`}>{item.priority} priority</span>
+                            <span className="seo-opportunity-kind">{item.type.replaceAll("_", " ")}</span>
+                          </div>
+                          <b className="seo-opportunity-target">{item.target}</b>
+                          <p>{item.reason}</p>
+                          <div className="seo-opportunity-evidence">
+                            <span>{item.evidence.impressions.toLocaleString()} impressions</span>
+                            <span>{item.evidence.clicks.toLocaleString()} clicks</span>
+                            <span>{(item.evidence.ctr * 100).toFixed(1)}% CTR</span>
+                            <span>Position {item.evidence.position.toFixed(1)}</span>
+                          </div>
+                          {item.evidence.propertyCtr !== undefined && <small>Compared with this property's overall CTR of {(item.evidence.propertyCtr * 100).toFixed(1)}%.</small>}
+                          <div className="seo-opportunity-action"><b>Suggested next step</b><span>{item.nextStep}</span></div>
+                        </article>
+                      )) : <p>No qualifying opportunities were found in the returned rows for this date range. This does not mean the site has no SEO issues.</p>}
+                    </section>
+                    <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Opportunities use transparent product heuristics on the returned top rows; they are not ranking guarantees or traffic forecasts.</small>
                   </div>}
                   {googleStatus.error && <p className="integration-error">{googleStatus.error}</p>}
                   <div className="integration-actions">
