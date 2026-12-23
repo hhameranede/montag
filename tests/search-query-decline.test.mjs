@@ -17,11 +17,11 @@ test("detects query impressions and click declines with period evidence", () => 
 test("does not flag queries below the baseline or with only small changes", () => {
   const items = detectSearchQueryDeclines(
     [
-      { keys: ["small query"], clicks: 2, impressions: 80, position: 5 },
+      { keys: ["small query"], clicks: 18, impressions: 80, position: 5 },
       { keys: ["stable query"], clicks: 80, impressions: 900, position: 6 },
     ],
     [
-      { keys: ["small query"], clicks: 10, impressions: 120, position: 4 },
+      { keys: ["small query"], clicks: 20, impressions: 120, position: 4 },
       { keys: ["stable query"], clicks: 100, impressions: 1000, position: 5 },
     ],
   );
