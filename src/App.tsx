@@ -87,6 +87,8 @@ function SectionEyebrow({ children }: { children: string }) {
 }
 
 function App() {
+  if (window.location.pathname === "/login" || window.location.pathname === "/app") return <AuthPage />;
+
   return (
     <div className="site-shell" id="top">
       <header className="site-header">
