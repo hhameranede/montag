@@ -3,6 +3,7 @@ import { detectKeywordCannibalization } from "./keyword-cannibalization.js";
 import { detectSearchPerformanceDeclines } from "./search-performance-decline.js";
 import { detectSearchQueryDeclines } from "./search-query-decline.js";
 import { classifySearchIntent } from "./search-intent.js";
+import { buildTechnicalSeoAudit } from "./technical-seo-audit.js";
 import { consumeMonthlyQuota, getPlanEntitlements, readMonthlyQuota } from "./plan-entitlements.js";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -288,6 +289,35 @@ export async function inspectGoogleUrl(env, userId, params = {}, options = {}) {
   };
 }
 
+export async function getGoogleSitemaps(env, userId, siteUrl, options = {}) {
+  if (typeof siteUrl !== "string" || !siteUrl || siteUrl.length > 2048) {
+    throw new Error("invalid_sitemap_audit_request");
+  }
+  const property = await env.DB.prepare(
+    "SELECT external_id FROM google_properties WHERE user_id = ? AND provider = 'search_console' AND external_id = ? LIMIT 1",
+  ).bind(userId, siteUrl).first();
+  if (!property) throw new Error("google_property_not_authorized");
+
+  await options.beforeGoogleRequest?.();
+  const accessToken = await getAccessToken(env, userId);
+  const endpoint = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/sitemaps`;
+  const payload = await fetchGoogleJson(endpoint, accessToken);
+  return (Array.isArray(payload.sitemap) ? payload.sitemap : []).slice(0, 100).map((item) => ({
+    path: String(item.path || "").slice(0, 2048),
+    lastSubmitted: item.lastSubmitted || null,
+    lastDownloaded: item.lastDownloaded || null,
+    isPending: Boolean(item.isPending),
+    isSitemapsIndex: Boolean(item.isSitemapsIndex),
+    warnings: Number(item.warnings || 0),
+    errors: Number(item.errors || 0),
+    contents: (Array.isArray(item.contents) ? item.contents : []).slice(0, 20).map((content) => ({
+      type: String(content.type || "").slice(0, 80),
+      submitted: Number(content.submitted || 0),
+      indexed: Number(content.indexed || 0),
+    })),
+  }));
+}
+
 export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4PropertyId, startDate, endDate, plan = "free", beforeGoogleRequest = null }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate
     || !Number.isFinite(Date.parse(`${startDate}T00:00:00Z`)) || !Number.isFinite(Date.parse(`${endDate}T00:00:00Z`))) {
@@ -448,11 +478,12 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
   const url = new URL(request.url);
   const plan = getPlanEntitlements(session.user.plan?.key);
   if (url.pathname === "/api/google/usage" && request.method === "GET") {
-    const [reports, urlInspections] = await Promise.all([
+    const [reports, urlInspections, sitemapAudits] = await Promise.all([
       readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "reports", plan.limits.reportsPerMonth),
       readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
+      readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "sitemap_audits", plan.limits.sitemapAuditsPerMonth),
     ]);
-    return json({ plan, usage: { reports, urlInspections } });
+    return json({ plan, usage: { reports, urlInspections, sitemapAudits } });
   }
 
   if (url.pathname === "/api/google/status" && request.method === "GET") {
@@ -478,6 +509,69 @@ export async function handleGoogleIntegrationRequest(request, env, session) {
     } catch (error) {
       const code = error instanceof Error ? error.message : "google_property_discovery_failed";
       return json({ error: code }, code === "google_connection_missing" ? 409 : 502);
+    }
+  }
+
+  if (url.pathname === "/api/google/technical-audit" && request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
+    if (!plan.features.technicalSeoAudit) return json({ error: "feature_not_in_plan", requiredPlan: "developer" }, 403);
+    let body;
+    try {
+      const rawBody = await request.text();
+      if (rawBody.length > 50_000) return json({ error: "technical_audit_request_too_large" }, 413);
+      body = JSON.parse(rawBody);
+    } catch {
+      return json({ error: "invalid_technical_audit_request" }, 400);
+    }
+    const siteUrl = body && typeof body.siteUrl === "string" ? body.siteUrl : "";
+    const requested = body && Array.isArray(body.inspectionUrls) ? [...new Set(body.inspectionUrls)] : [];
+    const maxUrls = plan.key === "pro" ? 20 : 10;
+    if (!siteUrl || siteUrl.length > 2048 || requested.length < 1 || requested.length > maxUrls
+      || requested.some((item) => typeof item !== "string" || !item || item.length > 2048)) {
+      return json({ error: "invalid_technical_audit_request", maxUrls }, 400);
+    }
+
+    try {
+      const sitemaps = await getGoogleSitemaps(env, session.user.id, siteUrl, {
+        beforeGoogleRequest: () => consumeMonthlyQuota(
+          env.DB, session.quotaIdentityHash || session.user.id, "sitemap_audits", plan.limits.sitemapAuditsPerMonth,
+        ),
+      });
+      const inspections = [];
+      for (let index = 0; index < requested.length; index += 1) {
+        const inspectionUrl = requested[index];
+        try {
+          const result = await inspectGoogleUrl(env, session.user.id, { siteUrl, inspectionUrl }, {
+            beforeGoogleRequest: () => consumeMonthlyQuota(
+              env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth,
+            ),
+          });
+          inspections.push({ inspectionUrl, success: true, result });
+        } catch (error) {
+          const code = error instanceof Error ? error.message : "google_url_inspection_failed";
+          inspections.push({ inspectionUrl, success: false, error: code });
+          if (code === "monthly_quota_exceeded") {
+            for (const remainingUrl of requested.slice(index + 1)) {
+              inspections.push({ inspectionUrl: remainingUrl, success: false, error: "monthly_quota_exceeded" });
+            }
+            break;
+          }
+        }
+      }
+      const [sitemapUsage, inspectionUsage] = await Promise.all([
+        readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "sitemap_audits", plan.limits.sitemapAuditsPerMonth),
+        readMonthlyQuota(env.DB, session.quotaIdentityHash || session.user.id, "url_inspections", plan.limits.urlInspectionsPerMonth),
+      ]);
+      return json({
+        audit: buildTechnicalSeoAudit({ siteUrl, sitemaps, inspections }),
+        usage: { sitemapAudits: sitemapUsage, urlInspections: inspectionUsage },
+      });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "technical_seo_audit_failed";
+      const status = code === "invalid_sitemap_audit_request" ? 400
+        : code === "google_property_not_authorized" ? 403
+          : code === "monthly_quota_exceeded" ? 429 : 502;
+      return json({ error: code, ...(code === "monthly_quota_exceeded" ? { limit: plan.limits.sitemapAuditsPerMonth } : {}) }, status);
     }
   }
 
