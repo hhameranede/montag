@@ -10,6 +10,14 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": true
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "orgarank-production",
+      "database_id": "f1524bc7-b926-4146-809f-1f6ffdc9acdd",
+      "migrations_dir": "migrations"
+    }
+  ],
   "observability": {
     "enabled": true
   }
