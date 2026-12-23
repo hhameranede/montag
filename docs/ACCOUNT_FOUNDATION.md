@@ -36,7 +36,7 @@ This change introduces the first server-side account and workspace foundation. I
 
 - Email/password signup, password reset, email verification, and account recovery.
 - Advanced query/page reporting, filters and pagination, historical data ingestion, property-to-site matching, opportunity workflows, and a complete customer-facing analytics dashboard.
-- Workspace switching/invitations, billing, and account deletion.
+- Workspace switching/invitations and billing.
 
 
 ## Public launch OAuth separation — implementation in progress
@@ -50,7 +50,7 @@ This change introduces the first server-side account and workspace foundation. I
 
 ## Account deletion and one-time free grant protection
 
-- Signed-in users can permanently delete their OrgaRank account through `POST /api/auth/delete-account`, protected by an authenticated session, exact same-origin validation, and an explicit typed `DELETE` confirmation.
+- Signed-in users can permanently delete their OrgaRank account through `POST /api/auth/delete-account`, protected by an authenticated session, exact same-origin validation, and an explicit typed `DELETE` confirmation. A successful deletion clears both the session cookie and the pending OAuth state cookie, invalidating any login callback waiting in that browser.
 - Deletion attempts to revoke the Google refresh token, then removes local Google tokens, discovered properties, sessions, account and personal workspace data. Local deletion proceeds even if Google's revocation endpoint is unavailable.
 - If the user is the only owner of a shared workspace with other members, deletion is blocked until ownership is transferred; this avoids leaving a shared workspace without an owner.
 - Migration `0004_free_grant_claims.sql` creates a separate anti-abuse ledger keyed by a one-way SHA-256 hash of the stable Google subject. Account deletion preserves this minimal record for up to 24 months, so deleting and recreating an account does not renew the one-time free allowance.

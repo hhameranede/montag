@@ -146,7 +146,7 @@ test("account deletion blocks sole-owner shared workspaces", async () => {
   assert.deepEqual(await response.json(), { error: "workspace_transfer_required" });
 });
 
-test("account deletion retains a pseudonymous grant record and clears the session cookie", async () => {
+test("account deletion retains a pseudonymous grant record and clears session and pending OAuth state cookies", async () => {
   const statements = [];
   const db = {
     prepare(sql) {
@@ -172,7 +172,10 @@ test("account deletion retains a pseudonymous grant record and clears the sessio
   );
   assert.equal(response.status, 200);
   assert.equal((await response.json()).deleted, true);
-  assert.match(response.headers.get("set-cookie"), /Max-Age=0/);
+  const clearedCookies = response.headers.get("set-cookie") || "";
+  assert.match(clearedCookies, /__Host-orgarank_session=/);
+  assert.match(clearedCookies, /__Host-orgarank_oauth_state=/);
+  assert.equal((clearedCookies.match(/Max-Age=0/g) || []).length, 2);
   assert.equal(statements.length, 4);
   assert.match(statements[0].sql, /INSERT INTO free_grant_claims/);
   assert.match(statements[0].sql, /account_deleted_at/);
