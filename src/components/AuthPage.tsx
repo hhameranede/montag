@@ -13,6 +13,7 @@ type PlanEntitlements = {
     queryPageRows: number;
     reportsPerMonth: number;
     urlInspectionsPerMonth: number;
+    sitemapAuditsPerMonth: number;
   };
   features: {
     seoOpportunities: boolean;
@@ -24,6 +25,7 @@ type PlanEntitlements = {
     bulkUrlInspection: boolean;
     searchIntent: boolean;
     countryDeviceBreakdown: boolean;
+    technicalSeoAudit: boolean;
   };
 };
 type PlanUsage = {
@@ -31,6 +33,7 @@ type PlanUsage = {
   usage: {
     reports: { used: number; limit: number; remaining: number; resetsAt: string };
     urlInspections: { used: number; limit: number; remaining: number; resetsAt: string };
+    sitemapAudits: { used: number; limit: number; remaining: number; resetsAt: string };
   };
 };
 type AuthState = {
@@ -105,6 +108,17 @@ type UrlInspectionResult = {
   };
   richResultsVerdict: string | null;
 };
+type TechnicalAudit = {
+  siteUrl: string;
+  generatedAt: string;
+  scopeNote: string;
+  sitemapSummary: { count: number; errors: number; warnings: number; pending: number; submitted: number; indexed: number };
+  inspectedUrlCount: number;
+  failedInspectionCount: number;
+  findings: Array<{ id: string; severity: string; title: string; target?: string; evidence: string; recommendation: string }>;
+  sitemaps: Array<{ path: string; lastSubmitted: string | null; lastDownloaded: string | null; isPending: boolean; warnings: number; errors: number; contents: Array<{ type: string; submitted: number; indexed: number }> }>;
+  inspections: Array<{ url: string; success: boolean; verdict: string; coverageState: string | null; robotsTxtState: string | null; indexingState: string | null; pageFetchState: string | null; googleCanonical: string | null; userCanonical: string | null; error: string | null }>;
+};
 type GoogleReport = {
   range: { startDate: string; endDate: string };
   searchConsole: {
@@ -144,13 +158,13 @@ type GoogleReport = {
 
 const DEFAULT_PLAN: PlanEntitlements = {
   key: "free", name: "Free", maxReportDays: 28,
-  limits: { queryRows: 25, pageRows: 100, queryPageRows: 0, reportsPerMonth: 30, urlInspectionsPerMonth: 0 },
-  features: { seoOpportunities: true, keywordCannibalization: false, contentDecay: false, queryDecay: false, csvExport: false, urlInspection: false, bulkUrlInspection: false, searchIntent: false, countryDeviceBreakdown: false },
+  limits: { queryRows: 25, pageRows: 100, queryPageRows: 0, reportsPerMonth: 30, urlInspectionsPerMonth: 0, sitemapAuditsPerMonth: 0 },
+  features: { seoOpportunities: true, keywordCannibalization: false, contentDecay: false, queryDecay: false, csvExport: false, urlInspection: false, bulkUrlInspection: false, searchIntent: false, countryDeviceBreakdown: false, technicalSeoAudit: false },
 };
 const PLAN_CARDS = [
   { key: "free", name: "Free", range: "28 days", rows: "25 queries · 100 pages", reports: "30 report refreshes / month", features: "SEO opportunities and core Search Console + GA4 overview" },
-  { key: "developer", name: "Developer", range: "90 days", rows: "1,000 query and page rows", reports: "300 reports · 25 URL inspections / month", features: "Cannibalization, content/query decline, URL Inspection and CSV exports" },
-  { key: "pro", name: "Pro", range: "16 months", rows: "Up to 25,000 rows", reports: "2,000 reports · 500 URL inspections / month", features: "Everything in Developer plus bulk URL Inspection, Search Intent and country/device analysis" },
+  { key: "developer", name: "Developer", range: "90 days", rows: "1,000 query and page rows", reports: "300 reports · 25 URL inspections · 5 technical audits / month", features: "Cannibalization, content/query decline, sitemap health audit and CSV exports" },
+  { key: "pro", name: "Pro", range: "16 months", rows: "Up to 25,000 rows", reports: "2,000 reports · 500 URL inspections · 30 technical audits / month", features: "Everything in Developer plus 20-URL audits, bulk URL Inspection, Search Intent and country/device analysis" },
 ] as const;
 
 export default function AuthPage() {
@@ -179,6 +193,9 @@ export default function AuthPage() {
   const [urlInspections, setUrlInspections] = useState<Record<string, UrlInspectionResult>>({});
   const [selectedInspectionUrls, setSelectedInspectionUrls] = useState<string[]>([]);
   const [inspectionError, setInspectionError] = useState("");
+  const [technicalAudit, setTechnicalAudit] = useState<TechnicalAudit | null>(null);
+  const [runningTechnicalAudit, setRunningTechnicalAudit] = useState(false);
+  const [technicalAuditError, setTechnicalAuditError] = useState("");
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
   const googleNotice = params.get("google");
@@ -331,6 +348,37 @@ export default function AuthPage() {
     }
   }
 
+  async function runTechnicalAudit() {
+    const maxUrls = activePlan.key === "pro" ? 20 : 10;
+    const inspectionUrls = sortedPages.slice(0, maxUrls).map((item) => item.name);
+    if (!activePlan.features.technicalSeoAudit || !selectedSite || !inspectionUrls.length || runningTechnicalAudit || inspectingUrl) return;
+    setRunningTechnicalAudit(true);
+    setTechnicalAuditError("");
+    try {
+      const response = await fetch("/api/google/technical-audit", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ siteUrl: selectedSite, inspectionUrls }),
+      });
+      const value = await response.json() as { error?: string; audit?: TechnicalAudit };
+      if (!response.ok || !value.audit) throw new Error(value.error || "technical_seo_audit_failed");
+      setTechnicalAudit(value.audit);
+      fetch("/api/google/usage", { credentials: "same-origin", cache: "no-store" })
+        .then((result) => result.ok ? result.json() as Promise<PlanUsage> : null)
+        .then((usage) => { if (usage) setPlanUsage(usage); }).catch(() => {});
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "technical_seo_audit_failed";
+      setTechnicalAuditError(code === "monthly_quota_exceeded"
+        ? "Your monthly technical audit allowance has been used."
+        : code === "feature_not_in_plan"
+          ? "Technical SEO Audit is available on Developer and Pro."
+          : "Technical SEO Audit could not be completed. Check your Search Console property and URL Inspection allowance.");
+    } finally {
+      setRunningTechnicalAudit(false);
+    }
+  }
+
   async function discoverProperties() {
     setDiscovering(true);
     try {
@@ -465,6 +513,7 @@ export default function AuthPage() {
               <div className="plan-usage-grid">
                 <div><small>Report refreshes this month</small><b>{planUsage?.usage.reports.used ?? 0} / {activePlan.limits.reportsPerMonth}</b><span>{planUsage?.usage.reports.remaining ?? activePlan.limits.reportsPerMonth} remaining</span></div>
                 <div><small>URL inspections this month</small><b>{planUsage?.usage.urlInspections.used ?? 0} / {activePlan.limits.urlInspectionsPerMonth}</b><span>{activePlan.limits.urlInspectionsPerMonth === 0 ? "Developer plan required" : `${planUsage?.usage.urlInspections.remaining ?? activePlan.limits.urlInspectionsPerMonth} remaining`}</span></div>
+                <div><small>Technical audits this month</small><b>{planUsage?.usage.sitemapAudits.used ?? 0} / {activePlan.limits.sitemapAuditsPerMonth}</b><span>{activePlan.limits.sitemapAuditsPerMonth === 0 ? "Developer plan required" : `${planUsage?.usage.sitemapAudits.remaining ?? activePlan.limits.sitemapAuditsPerMonth} remaining`}</span></div>
               </div>
               <div className="plan-comparison-grid">
                 {PLAN_CARDS.map((tier) => (
@@ -595,6 +644,27 @@ export default function AuthPage() {
                         </div>
                         {activePlan.features.urlInspection ? <small>Inspect URL checks Google's indexed version only; it does not test the live page or request indexing. Each inspection uses your monthly URL Inspection allowance.</small> : <div className="plan-locked-feature"><b>Developer feature · Google URL Inspection</b><span>Inspect Google's indexed version for individual pages. Developer includes 25 inspections/month; Pro includes 500.</span></div>}
                         {activePlan.features.bulkUrlInspection && <div className="bulk-inspection-controls"><button className="report-export-button" type="button" onClick={inspectSelectedUrls} disabled={!selectedInspectionUrls.length || Boolean(inspectingUrl)}>Inspect selected ({selectedInspectionUrls.length}/20)</button><small>Pro bulk mode · up to 20 URLs per batch · processed sequentially to respect Google's API quota.</small></div>}
+                        <div className="technical-audit-controls">
+                          {activePlan.features.technicalSeoAudit
+                            ? <button className="report-export-button" type="button" onClick={runTechnicalAudit} disabled={runningTechnicalAudit || Boolean(inspectingUrl) || !sortedPages.length}>{runningTechnicalAudit ? "Auditing…" : `Run Technical SEO Audit · sample ${Math.min(activePlan.key === "pro" ? 20 : 10, sortedPages.length)} URLs`}</button>
+                            : <span className="plan-locked-label">Developer feature · Sitemap and indexability audit</span>}
+                          <small>Checks Search Console sitemap health and a bounded sample of indexed URLs. Developer: 10 URLs · Pro: 20 URLs. URL checks use your existing monthly inspection allowance.</small>
+                        </div>
+                        {technicalAuditError && <p className="integration-error" role="alert">{technicalAuditError}</p>}
+                        {technicalAudit && <section className="technical-audit-results" aria-label="Technical SEO audit results">
+                          <div className="technical-audit-heading"><b>Technical SEO Audit</b><span>{new Date(technicalAudit.generatedAt).toLocaleString()}</span></div>
+                          <div className="technical-audit-summary">
+                            <div><small>Sitemaps</small><b>{technicalAudit.sitemapSummary.count}</b></div>
+                            <div><small>Submitted URLs</small><b>{technicalAudit.sitemapSummary.submitted.toLocaleString()}</b></div>
+                            <div><small>Indexed URLs</small><b>{technicalAudit.sitemapSummary.indexed.toLocaleString()}</b></div>
+                            <div><small>Sitemap errors</small><b>{technicalAudit.sitemapSummary.errors}</b></div>
+                            <div><small>Sample inspected</small><b>{technicalAudit.inspectedUrlCount}</b></div>
+                            <div><small>Findings</small><b>{technicalAudit.findings.length}</b></div>
+                          </div>
+                          {technicalAudit.findings.length ? <div className="technical-audit-findings">{technicalAudit.findings.map((finding, index) => <article key={`${finding.id}-${index}`}><div><b>{finding.title}</b><span className={`audit-severity ${finding.severity}`}>{finding.severity}</span></div>{finding.target && <small>{finding.target}</small>}<p>{finding.evidence}</p><small>Recommended review: {finding.recommendation}</small></article>)}</div> : <p>No issues were detected in the submitted sitemaps or sampled URLs. This is not a full-site crawl.</p>}
+                          {technicalAudit.sitemaps.length > 0 && <div className="technical-audit-sitemaps"><b>Submitted sitemaps</b>{technicalAudit.sitemaps.map((sitemap) => <div key={sitemap.path}><span>{sitemap.path}</span><small>{sitemap.errors} errors · {sitemap.warnings} warnings · {sitemap.contents.reduce((total, item) => total + item.indexed, 0).toLocaleString()} indexed</small></div>)}</div>}
+                          <small className="technical-audit-scope">{technicalAudit.scopeNote}</small>
+                        </section>}
                         {sortedPages.length ? <div className="integration-table-wrap"><table><thead><tr>{activePlan.features.bulkUrlInspection && <th>Select</th>}<th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th>{activePlan.features.urlInspection && <th>Google index</th>}</tr></thead><tbody>{sortedPages.slice(0, 25).map((item) => <tr key={item.name}>{activePlan.features.bulkUrlInspection && <td><input type="checkbox" aria-label={`Select ${item.name} for bulk URL inspection`} checked={selectedInspectionUrls.includes(item.name)} disabled={!selectedInspectionUrls.includes(item.name) && selectedInspectionUrls.length >= 20} onChange={(event) => setSelectedInspectionUrls((current) => event.target.checked ? [...current, item.name] : current.filter((value) => value !== item.name))} /></td>}<td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td>{activePlan.features.urlInspection && <td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td>}</tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
                         {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
                         {Object.entries(urlInspections).map(([url, result]) => (
