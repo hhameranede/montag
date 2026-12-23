@@ -16,9 +16,17 @@ type GoogleStatus = {
   analyticsProperties: GoogleProperty[];
   error?: string;
 };
+type GoogleSearchBreakdown = { name: string; clicks: number; impressions: number; ctr: number; position: number };
 type GoogleReport = {
   range: { startDate: string; endDate: string };
-  searchConsole: { clicks: number; impressions: number; ctr: number; averagePosition: number };
+  searchConsole: {
+    clicks: number;
+    impressions: number;
+    ctr: number;
+    averagePosition: number;
+    queries: GoogleSearchBreakdown[];
+    pages: GoogleSearchBreakdown[];
+  };
   analytics: { sessions: number; users: number; engagementRate: number; conversions: number };
 };
 
@@ -207,7 +215,17 @@ export default function AuthPage() {
                   {report && <div className="integration-report">
                     <div><b>Search Console</b><span>{report.searchConsole.clicks.toLocaleString()} clicks</span><small>{report.searchConsole.impressions.toLocaleString()} impressions · {(report.searchConsole.ctr * 100).toFixed(1)}% CTR · position {report.searchConsole.averagePosition.toFixed(1)}</small></div>
                     <div><b>Google Analytics 4</b><span>{report.analytics.sessions.toLocaleString()} sessions</span><small>{report.analytics.users.toLocaleString()} users · {(report.analytics.engagementRate * 100).toFixed(1)}% engagement · {report.analytics.conversions.toLocaleString()} conversions</small></div>
-                    <small>Reporting period: {report.range.startDate} – {report.range.endDate}</small>
+                    <div className="integration-breakdowns">
+                      <section className="integration-breakdown">
+                        <b>Top search queries</b>
+                        {report.searchConsole.queries.length ? <div className="integration-table-wrap"><table><thead><tr><th>Query</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{report.searchConsole.queries.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No query rows were returned for this period.</p>}
+                      </section>
+                      <section className="integration-breakdown">
+                        <b>Top pages</b>
+                        {report.searchConsole.pages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr></thead><tbody>{report.searchConsole.pages.map((item) => <tr key={item.name}><td><a href={item.name} target="_blank" rel="noreferrer">{item.name}</a></td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td></tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
+                      </section>
+                    </div>
+                    <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Search Console returns its top rows for each dimension.</small>
                   </div>}
                   {googleStatus.error && <p className="integration-error">{googleStatus.error}</p>}
                   <div className="integration-actions">
@@ -226,7 +244,7 @@ export default function AuthPage() {
             <p className="auth-description">Sign in with Google. Your first sign-in creates a private workspace for your account.</p>
             {error && <div className="auth-message" role="alert">{errorMessages[error] || "Sign-in could not be completed."}</div>}
             {auth?.setupRequired ? (
-              <div className="auth-message auth-message-muted">Account setup is not active yet. The database, Google OAuth credentials, and token-encryption secret must be configured before sign-in can begin.</div>
+              <div className="auth-message auth-message-muted">Account setup is not active yet. The database and Google OAuth credentials must be configured before sign-in can begin.</div>
             ) : (
               <a className="auth-primary" href="/api/auth/google/start"><span className="google-mark">G</span> Continue with Google <ArrowIcon /></a>
             )}
