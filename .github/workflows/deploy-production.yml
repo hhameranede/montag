@@ -57,10 +57,11 @@ jobs:
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_TOKEN_ENCRYPTION_KEY: ${{ secrets.GOOGLE_TOKEN_ENCRYPTION_KEY }}
         run: |
           node --input-type=module <<'NODE'
           import { writeFileSync } from "node:fs";
-          const required = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];
+          const required = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_ENCRYPTION_KEY"];
           const secrets = Object.fromEntries(required.map((key) => [key, process.env[key]]));
           const missing = required.filter((key) => !secrets[key]);
           if (missing.length) {
