@@ -8,10 +8,22 @@ type AuthState = {
   workspaces?: Array<{ id: string; name: string; slug: string; role: string }>;
 };
 
+type GoogleProperty = { external_id: string; display_name: string; permission_level: string };
+type GoogleStatus = {
+  connected: boolean;
+  connectedAt?: string;
+  searchConsoleProperties: GoogleProperty[];
+  analyticsProperties: GoogleProperty[];
+  error?: string;
+};
+
 export default function AuthPage() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
+  const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(null);
+  const [discovering, setDiscovering] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
 
@@ -27,6 +39,52 @@ export default function AuthPage() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!auth?.authenticated) return;
+    let active = true;
+    fetch("/api/google/status", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("google_status_unavailable");
+        return response.json() as Promise<GoogleStatus>;
+      })
+      .then((value) => { if (active) setGoogleStatus(value); })
+      .catch(() => { if (active) setGoogleStatus({ connected: false, searchConsoleProperties: [], analyticsProperties: [], error: "Google connection status is unavailable." }); });
+    return () => { active = false; };
+  }, [auth?.authenticated]);
+
+  async function discoverProperties() {
+    setDiscovering(true);
+    try {
+      const response = await fetch("/api/google/discover", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+      });
+      const value = await response.json() as GoogleStatus;
+      if (!response.ok) throw new Error(value.error || "google_property_discovery_failed");
+      setGoogleStatus(value);
+    } catch {
+      setGoogleStatus((current) => current ? { ...current, error: "Could not load Google properties. Check API access and try again." } : null);
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
+  async function disconnectGoogle() {
+    setDisconnecting(true);
+    try {
+      const response = await fetch("/api/google/disconnect", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!response.ok) throw new Error("google_disconnect_failed");
+      setGoogleStatus({ connected: false, searchConsoleProperties: [], analyticsProperties: [] });
+    } finally {
+      setDisconnecting(false);
+    }
+  }
 
   async function signOut() {
     setSigningOut(true);
@@ -49,6 +107,9 @@ export default function AuthPage() {
     invalid_callback: "Google returned an incomplete sign-in response. Please try again.",
     invalid_origin: "This sign-in request came from an unrecognized domain.",
     authentication_failed: "We could not complete sign-in. Please try again.",
+    google_required_scopes_missing: "Please approve access to both Search Console and Google Analytics to continue.",
+    google_refresh_token_missing: "Google did not return offline access. Please try signing in again and approve the requested access.",
+    google_token_encryption_not_configured: "Secure Google token storage is not configured yet.",
   };
   const workspace = auth?.workspaces?.[0];
 
@@ -69,10 +130,36 @@ export default function AuthPage() {
               <span><b>{workspace?.name || "Your workspace"}</b><small>{workspace?.role || "member"} · Personal workspace</small></span>
               <span className="workspace-status"><CheckIcon /> Ready</span>
             </div>
-            <div className="connection-placeholder">
-              <div className="connection-heading"><span className="google-mark">G</span><span><b>Google Search Console</b><small>Connect your verified search property</small></span></div>
-              <span className="connection-state">NOT CONNECTED</span>
-              <p>Search Console connection is the next setup step. No search data has been imported yet.</p>
+            <div className="connection-placeholder integration-panel">
+              <div className="connection-heading"><span className="google-mark">G</span><span><b>Google data sources</b><small>One secure connection for Search Console and Analytics 4</small></span></div>
+              {!googleStatus ? (
+                <p>Checking your Google data connection…</p>
+              ) : !googleStatus.connected ? (
+                <>
+                  <span className="connection-state">NOT CONNECTED</span>
+                  <p>Connect once to authorize read-only access to your Search Console sites and GA4 properties.</p>
+                  <a className="auth-primary integration-connect" href="/api/auth/google/start"><span className="google-mark">G</span> Connect Google data <ArrowIcon /></a>
+                </>
+              ) : (
+                <>
+                  <span className="connection-state integration-connected">CONNECTED</span>
+                  <div className="integration-source">
+                    <b>Google Search Console</b>
+                    <span>{googleStatus.searchConsoleProperties.length} properties discovered</span>
+                    {googleStatus.searchConsoleProperties.slice(0, 4).map((property) => <small key={property.external_id}>{property.display_name} · {property.permission_level}</small>)}
+                  </div>
+                  <div className="integration-source">
+                    <b>Google Analytics 4</b>
+                    <span>{googleStatus.analyticsProperties.length} properties discovered</span>
+                    {googleStatus.analyticsProperties.slice(0, 4).map((property) => <small key={property.external_id}>{property.display_name} · ID {property.external_id}</small>)}
+                  </div>
+                  {googleStatus.error && <p className="integration-error">{googleStatus.error}</p>}
+                  <div className="integration-actions">
+                    <button className="auth-secondary" type="button" onClick={discoverProperties} disabled={discovering}>{discovering ? "Discovering…" : "Discover properties"}</button>
+                    <button className="auth-secondary" type="button" onClick={disconnectGoogle} disabled={disconnecting}>{disconnecting ? "Disconnecting…" : "Disconnect Google"}</button>
+                  </div>
+                </>
+              )}
             </div>
             <button className="auth-secondary" type="button" onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button>
           </>
