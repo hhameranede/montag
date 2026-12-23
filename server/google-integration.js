@@ -1,3 +1,5 @@
+import { generateSeoOpportunities } from "./seo-opportunities.js";
+
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
 const GSC_SITES_ENDPOINT = "https://www.googleapis.com/webmasters/v3/sites";
@@ -303,6 +305,11 @@ export async function getGoogleAnalyticsReport(env, userId, { siteUrl, ga4Proper
         conversions: Number(row.metricValues?.[3]?.value || 0),
       })),
     },
+    opportunities: generateSeoOpportunities({
+      queries: toSearchBreakdown(queryReport.rows),
+      pages: toSearchBreakdown(pageReport.rows),
+      overallCtr: impressions ? clicks / impressions : 0,
+    }),
   };
 }
 
