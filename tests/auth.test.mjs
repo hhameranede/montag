@@ -63,3 +63,34 @@ test("state-changing requests require an exact same-origin Origin header", () =>
   assert.equal(isSameOriginMutation(cross), false);
   assert.equal(isSameOriginMutation(missing), false);
 });
+
+
+test("auth status endpoint fails closed until D1 is configured", async () => {
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/me"),
+    {},
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { authenticated: false, setupRequired: true });
+});
+
+test("Google login does not start when required server configuration is missing", async () => {
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/google/start"),
+    {},
+  );
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), "https://orgarank.tech/login?error=not_configured");
+});
+
+test("logout rejects cross-origin requests and does not mutate a session", async () => {
+  const response = await handleAuthRequest(
+    new Request("https://orgarank.tech/api/auth/logout", {
+      method: "POST",
+      headers: { Origin: "https://attacker.example" },
+    }),
+    {},
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "invalid_origin" });
+});
