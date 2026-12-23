@@ -1,3 +1,5 @@
+import { handleAuthRequest } from "./server/auth.js";
+
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -28,9 +30,12 @@ export default {
       );
     }
 
+    const authResponse = await handleAuthRequest(request, env);
+    if (authResponse) return withHeaders(authResponse);
+
     if (url.pathname.startsWith("/api/")) {
       return Response.json(
-        { error: "not_implemented", message: "OrgaRank API is not available yet." },
+        { error: "not_found", message: "The requested API route does not exist." },
         { status: 404, headers: SECURITY_HEADERS },
       );
     }
