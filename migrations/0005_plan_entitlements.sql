@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS plan_usage (
   subject_hash TEXT NOT NULL,
-  feature TEXT NOT NULL CHECK (feature IN ('reports', 'url_inspections')),
+  feature TEXT NOT NULL CHECK (feature IN ('reports', 'url_inspections', 'sitemap_audits')),
   period_start TEXT NOT NULL,
   usage_count INTEGER NOT NULL DEFAULT 0 CHECK (usage_count >= 0),
   updated_at TEXT NOT NULL,
