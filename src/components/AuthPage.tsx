@@ -508,6 +508,23 @@ export default function AuthPage() {
                       {trendData.length > 0 && <div className="trend-chart-dates"><span>{new Date(`${trendData[0].date}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}</span><span>{new Date(`${trendData[trendData.length - 1].date}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}</span></div>}
                       <small className="trend-chart-note">Dates without a returned Google row are shown as zero. Use the metric switch to compare Search Console and GA4 trends.</small>
                     </section>
+                    {activePlan.features.searchIntent && (
+                      <section className="plan-insight-panel" aria-labelledby="intent-panel-title">
+                        <div className="seo-opportunities-heading"><div><b id="intent-panel-title">Search intent groups</b><span>Rule-based query classification to help prioritize content types; labels are heuristic, not definitive intent.</span></div><span>{report.intentGroups.length} groups</span></div>
+                        <div className="plan-insight-grid">
+                          {report.intentGroups.map((group) => <article key={group.intent}><b>{group.intent.replaceAll("_", " ")}</b><strong>{group.impressions.toLocaleString()} impressions</strong><small>{group.queryCount} queries · {group.clicks.toLocaleString()} clicks · position {group.averagePosition.toFixed(1)}</small><span>{group.examples.join(" · ")}</span></article>)}
+                        </div>
+                      </section>
+                    )}
+                    {activePlan.features.countryDeviceBreakdown && (
+                      <section className="plan-insight-panel" aria-labelledby="segment-panel-title">
+                        <div className="seo-opportunities-heading"><div><b id="segment-panel-title">Audience search segments</b><span>Search Console country and device performance.</span></div></div>
+                        <div className="plan-insight-grid">
+                          <article><b>Top countries</b>{report.searchConsole.countryBreakdown.slice(0, 5).map((item) => <span key={item.name}>{item.name} · {item.impressions.toLocaleString()} impressions · {item.clicks.toLocaleString()} clicks</span>)}</article>
+                          <article><b>Devices</b>{report.searchConsole.deviceBreakdown.map((item) => <span key={item.name}>{item.name} · {item.impressions.toLocaleString()} impressions · {item.clicks.toLocaleString()} clicks</span>)}</article>
+                        </div>
+                      </section>
+                    )}
                     <div className="integration-breakdowns">
                       <section className="integration-breakdown">
                         <div className="integration-breakdown-heading">
@@ -533,7 +550,7 @@ export default function AuthPage() {
                             <option value="clicks">Sort: clicks</option><option value="impressions">Sort: impressions</option><option value="ctr">Sort: CTR</option><option value="position">Sort: position</option>
                           </select>
                         </div>
-                        <small>Inspect URL checks Google's indexed version only; it does not test the live page or request indexing. Each inspection uses Google's URL Inspection quota.</small>
+                        {activePlan.features.urlInspection ? <small>Inspect URL checks Google's indexed version only; it does not test the live page or request indexing. Each inspection uses your monthly URL Inspection allowance.</small> : <div className="plan-locked-feature"><b>Developer feature · Google URL Inspection</b><span>Inspect Google's indexed version for individual pages. Developer includes 25 inspections/month; Pro includes 500.</span></div>}
                         {sortedPages.length ? <div className="integration-table-wrap"><table><thead><tr><th>Page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th>{activePlan.features.urlInspection && <th>Google index</th>}</tr></thead><tbody>{sortedPages.slice(0, 25).map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.clicks.toLocaleString()}</td><td>{item.impressions.toLocaleString()}</td><td>{(item.ctr * 100).toFixed(1)}%</td><td>{item.position.toFixed(1)}</td>{activePlan.features.urlInspection && <td><button className="url-inspect-button" type="button" onClick={() => inspectUrl(item.name)} disabled={Boolean(inspectingUrl)}>{inspectingUrl === item.name ? "Inspecting…" : urlInspections[item.name] ? "Refresh status" : "Inspect URL"}</button></td>}</tr>)}</tbody></table></div> : <p>No page rows were returned for this period.</p>}
                         {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
                         {Object.entries(urlInspections).map(([url, result]) => (
@@ -577,6 +594,7 @@ export default function AuthPage() {
                         </article>
                       )) : <p>No qualifying opportunities were found in the returned rows for this date range. This does not mean the site has no SEO issues.</p>}
                     </section>
+{activePlan.features.keywordCannibalization ? (
                     <section className="cannibalization-tool" aria-labelledby="cannibalization-title">
                       <div className="seo-opportunities-heading">
                         <div><b id="cannibalization-title">Keyword cannibalization</b><span>Potential query overlap detected from Search Console query-to-page data.</span></div>
@@ -608,6 +626,11 @@ export default function AuthPage() {
                       )) : <p>No potential query overlap met the minimum data thresholds in the returned rows. This is not a site-wide guarantee that cannibalization is absent.</p>}
                       <small>These are review signals, not proof of a ranking conflict. Search Console returns a bounded top-row dataset.</small>
                     </section>
+
+                    ) : (
+                      <div className="plan-locked-feature"><b>Developer feature · Keyword cannibalization</b><span>Upgrade to Developer for query-to-page overlap analysis across your Search Console data.</span></div>
+                    )}
+{activePlan.features.contentDecay ? (
                     <section className="content-decay-tool" aria-labelledby="content-decay-title">
                       <div className="seo-opportunities-heading">
                         <div><b id="content-decay-title">Content decay monitor</b><span>Period-over-period declines in organic search performance.</span></div>
@@ -631,6 +654,11 @@ export default function AuthPage() {
                       )) : <p>No significant declines met the comparison thresholds for pages present in both periods.</p>}
                       <small>{report.contentDecay.coverageNote} Declines can reflect seasonality, demand shifts or reporting changes; review before editing content.</small>
                     </section>
+
+                    ) : (
+                      <div className="plan-locked-feature"><b>Developer feature · Content decay</b><span>Compare landing-page performance against the previous equal-length reporting period.</span></div>
+                    )}
+{activePlan.features.queryDecay ? (
                     <section className="content-decay-tool" aria-labelledby="query-decay-title">
                       <div className="seo-opportunities-heading">
                         <div><b id="query-decay-title">Search query decline monitor</b><span>Queries losing organic visibility compared with the previous equal-length period.</span></div>
@@ -654,6 +682,10 @@ export default function AuthPage() {
                       )) : <p>No significant query declines met the comparison thresholds.</p>}
                       <small>{report.queryDecay.coverageNote} Search demand and seasonality can change; review before editing pages.</small>
                     </section>
+
+                    ) : (
+                      <div className="plan-locked-feature"><b>Developer feature · Search query decline</b><span>Find queries losing impressions, clicks or ranking visibility against the previous period.</span></div>
+                    )}
                     <small>Reporting period: {report.range.startDate} – {report.range.endDate}. Opportunities use transparent product heuristics on the returned top rows; they are not ranking guarantees or traffic forecasts.</small>
                   </div>}
                   {googleStatus.error && <p className="integration-error">{googleStatus.error}</p>}
