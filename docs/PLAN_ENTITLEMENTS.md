@@ -1,5 +1,15 @@
 # OrgaRank plan entitlements
 
+## Adopted commercial pricing — 24 December 2026
+
+| Plan | Monthly | Annual | Annual equivalent |
+|---|---:|---:|---:|
+| Free | $0 | $0 | $0 |
+| Developer | $9.99/month | $99/year | $8.25/month |
+| Pro | $19.99/month | $199/year | $16.58/month |
+
+These are the adopted public price points. They do not change the server-enforced capability limits below. Paddle catalog prices, annual/monthly price IDs, checkout availability, tax settings, and production billing activation remain separate setup and verification steps; do not represent checkout as live until those are configured and tested.
+
 This document describes the server-enforced Free, Developer and Pro capability tiers. It is not a pricing or checkout specification. No payment provider or subscription checkout is enabled by this implementation.
 
 ## Plan matrix
