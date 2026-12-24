@@ -3,29 +3,88 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f6f7f4" />
+    <meta name="theme-color" content="#1b2b25" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="OrgaRank" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <meta
       name="description"
-      content="OrgaRank turns your organic search data into clear, explainable SEO opportunities and practical next steps."
+      content="Turn Google Search Console and Analytics 4 data into clear SEO quick wins, drop alerts, and client-ready reports with OrgaRank."
     />
     <meta name="robots" content="index,follow,max-image-preview:large" />
     <link rel="canonical" href="https://orgarank.tech/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="OrgaRank" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="ar_AR" />
     <meta property="og:title" content="OrgaRank — Organic Search Intelligence" />
     <meta
       property="og:description"
-      content="See what is moving in organic search, understand why, and know what to improve next."
+      content="Turn Google Search Console and Analytics 4 data into clear SEO quick wins, drop alerts, and client-ready reports with OrgaRank."
     />
     <meta property="og:url" content="https://orgarank.tech/" />
+    <meta property="og:image" content="https://orgarank.tech/pwa-512x512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="OrgaRank — Organic Search Intelligence" />
+    <meta
+      name="twitter:description"
+      content="See what is moving in organic search, understand why, and prioritize your next SEO move from verified data."
+    />
+    <meta name="twitter:image" content="https://orgarank.tech/pwa-512x512.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,400;1,9..144,500&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,400;1,9..144,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <title>OrgaRank — Organic Search Intelligence</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "OrgaRank",
+            "url": "https://orgarank.tech/",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "All",
+            "description": "Turn Google Search Console and Analytics 4 data into clear SEO quick wins, drop alerts, and client-ready reports.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does OrgaRank modify my website or Google Search Console settings?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. OrgaRank uses strictly read-only Google API scopes to analyze your verified Search Console and Analytics 4 properties."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I analyze search data before connecting Google?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. You can explore the interactive workspace sandbox tour or import a Search Console CSV directly inside the Strategy Lab."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <title>OrgaRank — Organic Search Intelligence &amp; SEO Workspace</title>
   </head>
   <body>
     <div id="root"></div>

@@ -3,6 +3,11 @@ import { handleAccountDeletionRequest } from "./server/account-deletion.js";
 import { handleWorkspaceToolsRequest } from "./server/workspace-tools.js";
 import { handleAgencySuiteRequest } from "./server/agency-suite.js";
 import { handleBillingRequest } from "./server/billing.js";
+import { handlePaddleBillingRequest } from "./server/paddle-billing.js";
+import { handlePhase6LabRequest } from "./server/phase6-lab.js";
+import { handleEmailDigestRequest } from "./server/email-digest.js";
+import { handleMcpRequest } from "./server/mcp-server.js";
+import { handleEnterpriseSuiteRequest } from "./server/enterprise-suite.js";
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -59,6 +64,21 @@ export default {
 
     const agencyResponse = await handleAgencySuiteRequest(request, env);
     if (agencyResponse) return withHeaders(agencyResponse);
+
+    const phase6Response = await handlePhase6LabRequest(request, env);
+    if (phase6Response) return withHeaders(phase6Response);
+
+    const emailDigestResponse = await handleEmailDigestRequest(request, env);
+    if (emailDigestResponse) return withHeaders(emailDigestResponse);
+
+    const mcpResponse = await handleMcpRequest(request, env);
+    if (mcpResponse) return withHeaders(mcpResponse);
+
+    const enterpriseResponse = await handleEnterpriseSuiteRequest(request, env);
+    if (enterpriseResponse) return withHeaders(enterpriseResponse);
+
+    const paddleResponse = await handlePaddleBillingRequest(request, env);
+    if (paddleResponse) return withHeaders(paddleResponse);
 
     const billingResponse = await handleBillingRequest(request, env);
     if (billingResponse) return withHeaders(billingResponse);

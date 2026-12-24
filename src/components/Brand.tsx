@@ -543,42 +543,66 @@ export function TabletIcon(props: IconProps) {
   );
 }
 
+export function SunIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
+    </svg>
+  );
+}
+
+export function MoonIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M20.2 14.4A8.2 8.2 0 1 1 9.6 3.8a6.6 6.6 0 0 0 10.6 10.6Z" />
+    </svg>
+  );
+}
+
+export function PanelLeftIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3" y="4" width="18" height="16" rx="2.4" />
+      <path d="M9 4v16" />
+    </svg>
+  );
+}
+
+export function MaximizeIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6" />
+    </svg>
+  );
+}
+
+export function MinimizeIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 14h6v6M20 10h-6V4M10 14l-6 6M14 10l6-6" />
+    </svg>
+  );
+}
+
+export function SlidersIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="10" cy="12" r="2" />
+      <circle cx="18" cy="17" r="2" />
+    </svg>
+  );
+}
+
 export function Brand({ compact = false, href = "#top" }: { compact?: boolean; href?: string }) {
   return (
     <a className={`brand ${compact ? "brand-compact" : ""}`} href={href} aria-label="OrgaRank home">
-      <svg className="brand-symbol" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-        <rect x="1" y="1" width="38" height="38" rx="11" fill="#1B2B25" />
-        <rect x="1.5" y="1.5" width="37" height="37" rx="10.5" stroke="#D9EC9B" strokeOpacity="0.18" />
-        <path
-          d="M20 8.5 30.2 14.3v11.4L20 31.5 9.8 25.7V14.3L20 8.5Z"
-          stroke="#D9EC9B"
-          strokeWidth="1.5"
-          strokeOpacity="0.38"
-          strokeLinejoin="round"
-        />
-        <path
-          className="brand-bar brand-bar-1"
-          d="M14.5 23.8v-4.2"
-          stroke="#D9EC9B"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-        <path
-          className="brand-bar brand-bar-2"
-          d="M20 23.8v-7.6"
-          stroke="#D9EC9B"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-        <path
-          className="brand-bar brand-bar-3"
-          d="M25.5 23.8v-10.2"
-          stroke="#D9EC9B"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-        <circle className="brand-dot" cx="25.5" cy="13.6" r="2" fill="#D9EC9B" />
-      </svg>
+      <span className="brand-symbol brand-symbol-wrap" aria-hidden="true">
+        <img className="brand-symbol-img brand-mark-light" src="/logo.png" alt="" width={40} height={40} decoding="async" />
+        <img className="brand-symbol-img brand-mark-dark" src="/logo-dark.png" alt="" width={40} height={40} decoding="async" />
+      </span>
       {!compact && (
         <span className="brand-wordmark">
           Orga<span>Rank</span>

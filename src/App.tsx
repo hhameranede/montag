@@ -17,9 +17,11 @@ import {
   InfoIcon,
   LayersIcon,
   MenuIcon,
+  MoonIcon,
   PulseIcon,
   SearchConsoleIcon,
   ShieldCheckIcon,
+  SunIcon,
   TargetIcon,
   TrendingDownIcon,
   TrendingUpIcon,
@@ -34,6 +36,15 @@ import {
   ProductTheater,
   SignalExplorerBento,
 } from "./components/ShowcaseSections";
+import {
+  MagneticButton,
+  SignalMarquee,
+  applyThemeWithWipe,
+  useGlobalSpotlight,
+  useScrollChoreography,
+} from "./components/MotionPrimitives";
+import { PWAInstallButton } from "./components/PWAControls";
+import { TRANSLATIONS } from "./lib/i18n";
 import {
   previewChartsByRange,
   previewMetricsByRange,
@@ -97,7 +108,7 @@ function DashboardPreview() {
   const activePoint: PreviewChartPoint | null = hoveredIndex !== null ? chartData[hoveredIndex] ?? null : null;
 
   return (
-    <div className="dashboard-frame" aria-label="Illustrative OrgaRank product dashboard preview">
+    <div className="dashboard-frame" dir="ltr" aria-label="Illustrative OrgaRank product dashboard preview">
       <div className="dashboard-window-bar">
         <div className="window-controls" aria-hidden="true">
           <i />
@@ -445,7 +456,57 @@ function SectionEyebrow({ children }: { children: string }) {
 function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [parallaxOffset, setParallaxOffset] = useState(0);
+  const [heroTiltDeg, setHeroTiltDeg] = useState(6.5);
   const [headerScrolled, setHeaderScrolled] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try {
+      return localStorage.getItem("orgarank-theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+  const [rtl, setRtl] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("orgarank-rtl") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [activeChapter, setActiveChapter] = useState<string>("top");
+  const t = TRANSLATIONS[rtl ? "ar" : "en"];
+
+  useGlobalSpotlight();
+  useScrollChoreography();
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dir = rtl ? "rtl" : "ltr";
+    document.documentElement.lang = rtl ? "ar" : "en";
+    try {
+      localStorage.setItem("orgarank-rtl", rtl ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }, [rtl]);
+
+  useEffect(() => {
+    const ids = ["top", "transform", "showcase", "signals", "method", "pricing", "faq"];
+    const onScrollChapter = () => {
+      const mid = window.scrollY + window.innerHeight * 0.35;
+      let current = "top";
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el && el.offsetTop <= mid) current = id;
+      }
+      setActiveChapter(current);
+    };
+    window.addEventListener("scroll", onScrollChapter, { passive: true });
+    return () => window.removeEventListener("scroll", onScrollChapter);
+  }, []);
 
   useEffect(() => {
     const prefersReduced =
@@ -456,10 +517,16 @@ function App() {
     const handleScroll = () => {
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
-        setHeaderScrolled(window.scrollY > 24);
+        const y = window.scrollY;
+        const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        setHeaderScrolled(y > 24);
+        setScrollProgress(Math.max(0, Math.min(1, y / maxScroll)));
         if (!prefersReduced) {
-          const y = Math.min(window.scrollY, 640);
-          setParallaxOffset(y * 0.045);
+          setParallaxOffset(Math.min(y, 640) * 0.045);
+          const tilt = Math.max(0, 6.5 - (Math.min(y, 420) / 420) * 6.5);
+          setHeroTiltDeg(tilt);
+        } else {
+          setHeroTiltDeg(0);
         }
       });
     };
@@ -478,19 +545,48 @@ function App() {
   return (
     <div className="site-shell" id="top">
       <header className={`site-header ${headerScrolled ? "is-scrolled" : ""}`}>
+        <div
+          className="scroll-progress-bar"
+          style={{ transform: `scaleX(${scrollProgress})` }}
+          aria-hidden="true"
+        />
         <div className="container header-inner">
           <Brand />
           <nav className="main-nav" aria-label="Main navigation">
-            <a href="#showcase">Platform</a>
-            <a href="#signals">Signals</a>
-            <a href="#pricing">Pricing</a>
-            <a href="#faq">FAQ</a>
+            <a href="#showcase">{t.navPlatform}</a>
+            <a href="#signals">{t.navSignals}</a>
+            <a href="#pricing">{t.navPricing}</a>
+            <a href="#faq">{t.navFaq}</a>
           </nav>
           <div className="header-actions">
-            <a className="button button-primary header-cta" href="/login">
-              <span>Get started</span>
-              <ArrowIcon />
-            </a>
+            <PWAInstallButton compact />
+            <button
+              type="button"
+              className="rtl-toggle-btn"
+              onClick={() => setRtl((curr) => !curr)}
+              aria-label={rtl ? "Switch to English LTR" : "Switch to Arabic RTL"}
+              title={rtl ? "English (LTR)" : "العربية (RTL)"}
+            >
+              {rtl ? "EN" : "AR"}
+            </button>
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={(event) => {
+                const next = theme === "dark" ? "light" : "dark";
+                applyThemeWithWipe(next, event, setTheme);
+              }}
+              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              title={theme === "dark" ? "Light mode" : "Forest dark mode"}
+            >
+              {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+            </button>
+            <MagneticButton strength={0.16}>
+              <a className="button button-primary header-cta" href="/login">
+                <span>{t.getStarted}</span>
+                <ArrowIcon />
+              </a>
+            </MagneticButton>
             <button
               type="button"
               className="mobile-menu-toggle"
@@ -516,6 +612,27 @@ function App() {
         )}
       </header>
 
+      <nav className="chapter-rail no-print" aria-label="Page chapters">
+        {[
+          { id: "top", label: "Intro" },
+          { id: "showcase", label: "Platform" },
+          { id: "signals", label: "Signals" },
+          { id: "method", label: "Method" },
+          { id: "pricing", label: "Pricing" },
+          { id: "faq", label: "FAQ" },
+        ].map((chapter) => (
+          <a
+            key={chapter.id}
+            href={`#${chapter.id}`}
+            className={`chapter-rail-dot ${activeChapter === chapter.id ? "is-active" : ""}`}
+            aria-label={`Jump to ${chapter.label}`}
+            title={chapter.label}
+          >
+            <span className="chapter-rail-label">{chapter.label}</span>
+          </a>
+        ))}
+      </nav>
+
       <main>
         <section className="hero-section">
           <div className="hero-grid container">
@@ -524,21 +641,23 @@ function App() {
                 <span className="kicker-mark">
                   <PulseIcon />
                 </span>
-                <span>Organic search, with a clearer direction</span>
+                <span>{t.heroKicker}</span>
               </div>
               <h1>
-                Know what to improve in <em>organic search.</em>
+                {t.heroTitleLead} <em>{t.heroTitleEm}</em>
               </h1>
               <p className="hero-lede">
-                OrgaRank turns your search performance into clear opportunities — so your next SEO move comes from evidence, not guesswork.
+                {t.heroLede}
               </p>
               <div className="hero-actions">
-                <a className="button button-dark" href="#product-preview">
-                  <span>Explore the platform</span>
-                  <ArrowIcon />
-                </a>
+                <MagneticButton strength={0.18}>
+                  <a className="button button-dark" href="#product-preview">
+                    <span>{t.heroExplore}</span>
+                    <ArrowIcon />
+                  </a>
+                </MagneticButton>
                 <a className="text-link" href="#method">
-                  <span>See how it works</span>
+                  <span>{t.heroMethod}</span>
                   <ArrowDownRightIcon />
                 </a>
               </div>
@@ -546,15 +665,18 @@ function App() {
                 <span className="proof-check">
                   <ShieldCheckIcon />
                 </span>
-                <span>Grounded in your own Search Console and Analytics data.</span>
+                <span>{t.heroProof}</span>
               </div>
             </div>
 
             <div
-              className="hero-product"
+              className="hero-product hero-3d-stage"
               id="product-preview"
-              style={parallaxOffset > 0 ? { transform: `translate3d(0, ${-parallaxOffset.toFixed(1)}px, 0)` } : undefined}
+              style={{
+                transform: `perspective(1200px) translate3d(0, ${(-parallaxOffset).toFixed(1)}px, 0) rotateX(${heroTiltDeg.toFixed(2)}deg)`,
+              }}
             >
+              <div className="hero-aurora" aria-hidden="true" />
               <div className="product-orbit orbit-one" aria-hidden="true" />
               <div className="product-orbit orbit-two" aria-hidden="true" />
               <DashboardPreview />
@@ -571,11 +693,13 @@ function App() {
           </div>
 
           <div className="hero-bottom container">
-            <span className="hero-bottom-label">Search signals, not more noise</span>
+            <span className="hero-bottom-label">{t.heroBottomLabel}</span>
             <div className="hero-bottom-rule" />
-            <span className="hero-bottom-detail">A practical intelligence layer for modern SEO teams.</span>
+            <span className="hero-bottom-detail">{t.heroBottomDetail}</span>
           </div>
         </section>
+
+        <SignalMarquee />
 
         <section className="trust-strip" aria-label="Product principles">
           <div className="container trust-inner">
@@ -584,8 +708,8 @@ function App() {
                 <SearchConsoleIcon />
               </span>
               <span>
-                <b>First-party search data</b>
-                <small>Your verified Search Console &amp; GA4 properties</small>
+                <b>{t.trust1Title}</b>
+                <small>{t.trust1Sub}</small>
               </span>
             </div>
             <div className="trust-item">
@@ -593,8 +717,8 @@ function App() {
                 <PulseIcon />
               </span>
               <span>
-                <b>Explainable signals</b>
-                <small>Exact metrics and date ranges behind every insight</small>
+                <b>{t.trust2Title}</b>
+                <small>{t.trust2Sub}</small>
               </span>
             </div>
             <div className="trust-item">
@@ -602,8 +726,8 @@ function App() {
                 <CheckCircleIcon />
               </span>
               <span>
-                <b>Action over noise</b>
-                <small>Clear priorities your team can inspect and execute</small>
+                <b>{t.trust3Title}</b>
+                <small>{t.trust3Sub}</small>
               </span>
             </div>
           </div>
@@ -720,13 +844,13 @@ function App() {
               <Brand compact />
             </div>
             <div>
-              <span className="closing-eyebrow">Organic search intelligence</span>
+              <span className="closing-eyebrow">{t.closingEyebrow}</span>
               <h2>
-                Make your next SEO move <em>count.</em>
+                {t.closingTitleLead} <em>{t.closingTitleEm}</em>
               </h2>
             </div>
             <a className="button button-light" href="/login">
-              <span>Create your workspace</span>
+              <span>{t.closingCta}</span>
               <ArrowIcon />
             </a>
           </div>

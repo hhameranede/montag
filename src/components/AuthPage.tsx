@@ -26,14 +26,20 @@ import {
   LayersIcon,
   LockIcon,
   LogOutIcon,
+  MaximizeIcon,
+  MinimizeIcon,
   MonitorIcon,
+  MoonIcon,
+  PanelLeftIcon,
   PrinterIcon,
   PulseIcon,
   RefreshIcon,
   SearchConsoleIcon,
   SearchIcon,
   ShieldCheckIcon,
+  SlidersIcon,
   SmartphoneIcon,
+  SunIcon,
   TabletIcon,
   TargetIcon,
   TrashIcon,
@@ -78,6 +84,22 @@ import {
   type PaletteItem,
   type ToastMessage,
 } from "./WorkspaceVisuals";
+import {
+  ClickLiftSimulator,
+  FloatingBulkDock,
+  applyThemeWithWipe,
+  useGlobalSpotlight,
+} from "./MotionPrimitives";
+import { PWAInstallButton } from "./PWAControls";
+import {
+  CalendarHeatmapSvg,
+  FacetedFilterBuilder,
+  OrganicFunnelSvg,
+  ShareableStatCardModal,
+  ShortcutCheatSheetModal,
+} from "./Phase6Visuals";
+import { StrategyLabPanel } from "./StrategyLabPanel";
+import { TRANSLATIONS } from "../lib/i18n";
 import {
   buildPrioritizedActionPlan,
   type WatchlistKind,
@@ -262,10 +284,11 @@ type GoogleReport = {
   usage: { reports: { used: number; limit: number; remaining: number; resetsAt: string } | null };
 };
 
-type WorkspaceSection = "overview" | "queries" | "pages" | "clusters" | "opportunities" | "watchlist" | "alerts" | "annotations" | "reports" | "cannibalization" | "decay" | "audit" | "agency" | "account";
+type WorkspaceSection = "overview" | "queries" | "pages" | "clusters" | "opportunities" | "watchlist" | "alerts" | "annotations" | "reports" | "cannibalization" | "decay" | "audit" | "lab" | "agency" | "account";
 type DrawerContent =
   | { kind: "opportunity"; item: SeoOpportunity }
   | { kind: "inspection"; url: string; result: UrlInspectionResult }
+  | { kind: "row"; rowKind: "query" | "page"; row: GoogleSearchBreakdown }
   | null;
 
 const DEFAULT_PLAN: PlanEntitlements = {
@@ -302,6 +325,7 @@ const WORKSPACE_NAV_GROUPS: Array<{
       { id: "cannibalization", label: "Cannibalization", icon: LayersIcon },
       { id: "decay", label: "Decay monitor", icon: TrendingDownIcon },
       { id: "audit", label: "Technical audit", icon: ShieldCheckIcon },
+      { id: "lab", label: "Strategy lab", icon: SlidersIcon },
     ],
   },
   {
@@ -406,6 +430,110 @@ export default function AuthPage() {
   const [billingPeriod, setBillingPeriod] = useState<"monthly" | "annual">("monthly");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try {
+      return localStorage.getItem("orgarank-theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("orgarank-rail-collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [presentationMode, setPresentationMode] = useState(false);
+  const [tableDensity, setTableDensity] = useState<"comfortable" | "compact">(() => {
+    try {
+      return localStorage.getItem("orgarank-table-density") === "compact" ? "compact" : "comfortable";
+    } catch {
+      return "comfortable";
+    }
+  });
+  const [accentTheme, setAccentTheme] = useState<"forest" | "sage" | "slate" | "amber">(() => {
+    try {
+      const saved = localStorage.getItem("orgarank-accent");
+      return saved === "sage" || saved === "slate" || saved === "amber" ? saved : "forest";
+    } catch {
+      return "forest";
+    }
+  });
+  const [rtlMode, setRtlMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("orgarank-rtl") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [focusCanvas, setFocusCanvas] = useState(false);
+  const [splitCompare, setSplitCompare] = useState(false);
+  const [statCardOpen, setStatCardOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [sandboxPreview, setSandboxPreview] = useState(false);
+  const t = TRANSLATIONS[rtlMode ? "ar" : "en"];
+  const [queryChips, setQueryChips] = useState<string[]>([]);
+  const [bentoOrder, setBentoOrder] = useState<string[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("orgarank-bento-order") || "null");
+      if (Array.isArray(raw) && raw.length === 4) return raw;
+    } catch {
+      // ignore
+    }
+    return ["kpis", "heatmap", "funnel", "positions"];
+  });
+  const [draggedCard, setDraggedCard] = useState<string | null>(null);
+
+  useGlobalSpotlight();
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.accent = accentTheme;
+    try {
+      localStorage.setItem("orgarank-accent", accentTheme);
+    } catch {
+      // ignore
+    }
+  }, [accentTheme]);
+
+  useEffect(() => {
+    document.documentElement.dir = rtlMode ? "rtl" : "ltr";
+    document.documentElement.lang = rtlMode ? "ar" : "en";
+    try {
+      localStorage.setItem("orgarank-rtl", rtlMode ? "1" : "0");
+    } catch {
+      // ignore
+    }
+  }, [rtlMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("orgarank-bento-order", JSON.stringify(bentoOrder));
+    } catch {
+      // ignore
+    }
+  }, [bentoOrder]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("orgarank-rail-collapsed", sidebarCollapsed ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("orgarank-table-density", tableDensity);
+    } catch {
+      // ignore storage errors
+    }
+  }, [tableDensity]);
+
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
   const googleNotice = params.get("google");
@@ -423,7 +551,12 @@ export default function AuthPage() {
   }
 
   useEffect(() => {
+    let pendingG = false;
+    let gTimer = 0;
     const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen((open) => !open);
@@ -432,10 +565,42 @@ export default function AuthPage() {
       if (event.key === "Escape") {
         setDrawer(null);
         setPaletteOpen(false);
+        setShortcutsOpen(false);
+        setStatCardOpen(false);
+        setFocusCanvas(false);
+        return;
+      }
+      if (typing) return;
+
+      const k = event.key.toLowerCase();
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen((open) => !open);
+        return;
+      }
+      if (k === "f" && !event.metaKey && !event.ctrlKey) {
+        setFocusCanvas((curr) => !curr);
+        return;
+      }
+      if (pendingG) {
+        pendingG = false;
+        window.clearTimeout(gTimer);
+        if (k === "o") setActiveSection("overview");
+        else if (k === "q") setActiveSection("queries");
+        else if (k === "p") setActiveSection("pages");
+        else if (k === "l") setActiveSection("lab");
+        return;
+      }
+      if (k === "g") {
+        pendingG = true;
+        gTimer = window.setTimeout(() => { pendingG = false; }, 900);
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(gTimer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -1261,6 +1426,13 @@ export default function AuthPage() {
     : [];
   const sortedQueries = [...activeQueryPool]
     .filter((item) => item.name.toLowerCase().includes(queryFilter.trim().toLowerCase()))
+    .filter((item) => {
+      if (queryChips.includes("quick_win") && (item.position < 4 || item.position > 15)) return false;
+      if (queryChips.includes("high_imp") && item.impressions < 100) return false;
+      if (queryChips.includes("low_ctr") && item.ctr >= 0.03) return false;
+      if (queryChips.includes("top3") && item.position > 3) return false;
+      return true;
+    })
     .sort((a, b) => (querySort === "position" ? a.position - b.position : b[querySort] - a[querySort]) || a.name.localeCompare(b.name));
   const pageAttribution: PageAttributionResult = report
     ? (report.pageAttribution || joinGscWithGa4LandingPages({
@@ -1386,15 +1558,24 @@ export default function AuthPage() {
       : []),
   ];
 
-  const isDataSection = activeSection !== "account" && activeSection !== "annotations" && activeSection !== "reports" && activeSection !== "alerts" && activeSection !== "watchlist" && activeSection !== "clusters" && activeSection !== "agency";
+  const isDataSection = activeSection !== "account" && activeSection !== "annotations" && activeSection !== "reports" && activeSection !== "alerts" && activeSection !== "watchlist" && activeSection !== "clusters" && activeSection !== "agency" && activeSection !== "lab";
 
   /* Authenticated Full SaaS App Shell */
   if (!loading && auth?.authenticated) {
     return (
-      <div className="app-shell">
+      <div className={`app-shell ${sidebarCollapsed ? "is-rail-collapsed" : ""} ${presentationMode ? "is-presenting" : ""} ${focusCanvas ? "is-focus-canvas" : ""}`}>
         <aside className="app-sidebar" aria-label="Workspace navigation">
           <div className="app-sidebar-brand">
-            <Brand href="/" />
+            <Brand compact={sidebarCollapsed} href="/" />
+            <button
+              type="button"
+              className="rail-toggle-btn"
+              onClick={() => setSidebarCollapsed((curr) => !curr)}
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              <PanelLeftIcon />
+            </button>
           </div>
 
           <button
@@ -1402,6 +1583,7 @@ export default function AuthPage() {
             className="sidebar-cmd-trigger"
             onClick={() => setPaletteOpen(true)}
             aria-label="Open quick jump command palette"
+            title="Jump to… (⌘K)"
           >
             <SearchIcon />
             <span>Jump to…</span>
@@ -1420,6 +1602,7 @@ export default function AuthPage() {
                       type="button"
                       className={`app-nav-item ${activeSection === item.id ? "is-active" : ""}`}
                       onClick={() => setActiveSection(item.id)}
+                      title={sidebarCollapsed ? item.label : undefined}
                     >
                       <Icon />
                       <span>{item.label}</span>
@@ -1468,6 +1651,37 @@ export default function AuthPage() {
               <b>{currentNavLabel}</b>
             </div>
             <div className="app-topbar-actions">
+              <div className="accent-swatch-row" role="group" aria-label="Workspace accent theme">
+                {(["forest", "sage", "slate", "amber"] as const).map((swatch) => (
+                  <button
+                    key={swatch}
+                    type="button"
+                    className={`accent-swatch swatch-${swatch} ${accentTheme === swatch ? "is-active" : ""}`}
+                    onClick={() => setAccentTheme(swatch)}
+                    aria-label={`${swatch} accent`}
+                    title={`Accent: ${swatch}`}
+                  />
+                ))}
+              </div>
+              <PWAInstallButton compact />
+              <button
+                type="button"
+                className="rtl-toggle-btn"
+                onClick={() => setRtlMode((curr) => !curr)}
+                aria-label={rtlMode ? "Switch to English LTR" : "Switch to Arabic RTL"}
+                title={rtlMode ? "English (LTR)" : "العربية (RTL)"}
+              >
+                {rtlMode ? "EN" : "AR"}
+              </button>
+              <button
+                type="button"
+                className="theme-toggle-btn shortcut-help-btn"
+                onClick={() => setShortcutsOpen(true)}
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts (?)"
+              >
+                ?
+              </button>
               <button
                 type="button"
                 className="topbar-cmd-btn"
@@ -1478,6 +1692,27 @@ export default function AuthPage() {
                 <span>Quick jump</span>
                 <kbd>⌘K</kbd>
               </button>
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                onClick={() => setFocusCanvas((curr) => !curr)}
+                aria-label={focusCanvas ? "Exit focus canvas" : "Enter focus canvas"}
+                title="Focus canvas (F)"
+              >
+                {focusCanvas ? <MinimizeIcon /> : <MaximizeIcon />}
+              </button>
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                onClick={(event) => {
+                  const next = theme === "dark" ? "light" : "dark";
+                  applyThemeWithWipe(next, event, setTheme);
+                }}
+                aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                title={theme === "dark" ? "Light mode" : "Forest dark mode"}
+              >
+                {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+              </button>
               <span className="app-plan-meta">{activePlan.name} plan</span>
               <a className="auth-back" href="/">
                 <ArrowLeftIcon />
@@ -1485,6 +1720,18 @@ export default function AuthPage() {
               </a>
             </div>
           </header>
+          {loadingReport && <div className="live-sync-bar" aria-hidden="true" />}
+
+          {presentationMode && (
+            <button
+              type="button"
+              className="presentation-exit-chip no-print"
+              onClick={() => setPresentationMode(false)}
+            >
+              <MinimizeIcon />
+              <span>Exit presentation</span>
+            </button>
+          )}
 
           {/* Mobile horizontal navigation strip */}
           <div className="app-mobile-tabs" role="tablist" aria-label="Workspace sections">
@@ -1535,7 +1782,29 @@ export default function AuthPage() {
                     <p className="inline-loading">Checking your Google data connection…</p>
                   ) : (
                     <div className="app-connect-box">
-                      <p>Connect Google separately when you want to import your verified Search Console sites and GA4 properties. Only read-only access is requested.</p>
+                      <ol className="onboarding-steps" aria-label="Setup steps">
+                        <li className="is-done">
+                          <span className="onboarding-num">1</span>
+                          <div>
+                            <b>Workspace ready</b>
+                            <small>Signed in as {auth.user?.email}</small>
+                          </div>
+                        </li>
+                        <li className="is-current">
+                          <span className="onboarding-num">2</span>
+                          <div>
+                            <b>Connect Google read-only</b>
+                            <small>Import verified Search Console sites &amp; GA4 properties</small>
+                          </div>
+                        </li>
+                        <li>
+                          <span className="onboarding-num">3</span>
+                          <div>
+                            <b>Inspect live growth signals</b>
+                            <small>Health score, CTR opportunities, alerts &amp; client reports</small>
+                          </div>
+                        </li>
+                      </ol>
                       <a className="button button-dark" href="/api/google/connect/start">
                         <span className="google-mark-circle"><GoogleBadgeIcon /></span>
                         <span>Connect Google data</span>
@@ -1750,11 +2019,86 @@ export default function AuthPage() {
                     label={trendLabel}
                     points={activeSeriesPoints}
                     previousValues={comparePreviousValues}
+                    markers={annotations.map((item) => ({
+                      date: item.changeDate,
+                      title: item.title,
+                      category: item.category,
+                    }))}
                   />
-                  <small className="trend-chart-note">Hover any point for exact daily numbers. Toggle Compare halves to overlay the prior half of the selected period.</small>
+                  <small className="trend-chart-note">Hover any point for exact daily numbers. Toggle Compare halves to overlay the prior half, and dots mark saved Change Log edits.</small>
                 </section>
 
-                <PositionDistributionChart queries={report.searchConsole.queries} />
+                <div className="overview-toolbar-strip no-print">
+                  <span className="muted-copy">Drag module headers below to customize your Overview layout.</span>
+                  <div className="overview-toolbar-actions">
+                    <button
+                      type="button"
+                      className={`button button-xs ${splitCompare ? "button-dark" : "button-light"}`}
+                      onClick={() => setSplitCompare((curr) => !curr)}
+                    >
+                      <GitCompareIcon />
+                      <span>{splitCompare ? "Stacked view" : "Split compare"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-light button-xs"
+                      onClick={() => setStatCardOpen(true)}
+                    >
+                      <GlobeIcon />
+                      <span>Share stat card</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className={`bento-draggable-grid ${splitCompare ? "is-split-compare" : ""}`}>
+                  {bentoOrder.map((cardKey) => {
+                    const moveCard = (targetKey: string) => {
+                      if (!draggedCard || draggedCard === targetKey) return;
+                      setBentoOrder((prev) => {
+                        const next = [...prev];
+                        const from = next.indexOf(draggedCard);
+                        const to = next.indexOf(targetKey);
+                        if (from < 0 || to < 0) return prev;
+                        next.splice(from, 1);
+                        next.splice(to, 0, draggedCard);
+                        return next;
+                      });
+                      setDraggedCard(null);
+                    };
+                    return (
+                      <div
+                        key={cardKey}
+                        className={`bento-drag-item ${draggedCard === cardKey ? "is-dragging" : ""}`}
+                        draggable
+                        onDragStart={() => setDraggedCard(cardKey)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => moveCard(cardKey)}
+                        onDragEnd={() => setDraggedCard(null)}
+                      >
+                        {cardKey === "kpis" && <CalendarHeatmapSvg dailyPoints={report.searchConsole.daily} />}
+                        {cardKey === "heatmap" && <OrganicFunnelSvg report={report} />}
+                        {cardKey === "funnel" && <PositionDistributionChart queries={report.searchConsole.queries} />}
+                        {cardKey === "positions" && (
+                          <div className="p6-chart-card glass-ambient-card">
+                            <div className="p6-chart-head">
+                              <div>
+                                <span className="plan-eyebrow">Quick workspace jump</span>
+                                <h4>Deep diagnostic lab</h4>
+                              </div>
+                            </div>
+                            <p className="muted-copy">
+                              Launch the Quick-Win 4-Quadrant Matrix, Snippet CTR Audit, Live SERP Preview, CSV Importer, Core Web Vitals test, and Paddle Billing.
+                            </p>
+                            <button type="button" className="button button-dark button-sm" onClick={() => setActiveSection("lab")}>
+                              <span>Open Strategy Lab</span>
+                              <ArrowIcon />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
 
                 {activePlan.features.searchIntent && (
                   <section className="app-panel">
@@ -1892,17 +2236,64 @@ export default function AuthPage() {
                       </select>
                       <ChevronDownIcon className="select-chevron" />
                     </div>
+                    <button
+                      type="button"
+                      className="density-toggle-btn"
+                      onClick={() => setTableDensity((curr) => (curr === "compact" ? "comfortable" : "compact"))}
+                      aria-label="Toggle table density"
+                      title="Toggle compact or comfortable rows"
+                    >
+                      <SlidersIcon />
+                      <span>{tableDensity === "compact" ? "Compact" : "Comfortable"}</span>
+                    </button>
                   </div>
+                  <FacetedFilterBuilder
+                    activeChips={queryChips}
+                    onToggleChip={(chip) =>
+                      setQueryChips((prev) => (prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip]))
+                    }
+                    onClear={() => setQueryChips([])}
+                    onSaveView={(name) => {
+                      void fetch("/api/workspace/views", {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ name, scope: "queries", filters: { chips: queryChips, queryFilter } }),
+                      }).then((res) => {
+                        pushToast(res.ok ? `Saved view "${name}".` : "Could not save view.", res.ok ? "success" : "warning");
+                      });
+                    }}
+                  />
                   {sortedQueries.length ? (
-                    <div className="integration-table-wrap" style={{ marginTop: 12 }}>
+                    <div className={`integration-table-wrap has-sticky-col ${tableDensity === "compact" ? "is-compact" : ""}`} style={{ marginTop: 12 }}>
                       <table>
-                        <thead><tr><th>Query</th><th className="num">Clicks</th><th className="num">Impressions</th><th className="num">CTR</th><th className="num">Position</th></tr></thead>
+                        <thead>
+                          <tr>
+                            <th>Query</th>
+                            {(["clicks", "impressions", "ctr", "position"] as const).map((col) => (
+                              <th className="num" key={col}>
+                                <button
+                                  type="button"
+                                  className={`th-sort-btn ${querySort === col ? "is-sorted" : ""}`}
+                                  onClick={() => setQuerySort(col)}
+                                >
+                                  <span>{col === "ctr" ? "CTR" : col.charAt(0).toUpperCase() + col.slice(1)}</span>
+                                  {querySort === col && <small aria-hidden="true">{col === "position" ? "↑" : "↓"}</small>}
+                                </button>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
                         <tbody>
                           {sortedQueries.slice(0, 25).map((item) => {
                             const clickPct = Math.round((item.clicks / maxQueryClicks) * 100);
                             const imprPct = Math.round((item.impressions / maxQueryImpr) * 100);
                             return (
-                              <tr key={item.name}>
+                              <tr
+                                key={item.name}
+                                className="is-clickable-row"
+                                onClick={() => setDrawer({ kind: "row", rowKind: "query", row: item })}
+                              >
                                 <td title={item.name}>{item.name}</td>
                                 <td className="num micro-bar-cell" style={{ ["--bar-pct" as string]: `${clickPct}%` }}>{item.clicks.toLocaleString()}</td>
                                 <td className="num micro-bar-cell is-soft" style={{ ["--bar-pct" as string]: `${imprPct}%` }}>{item.impressions.toLocaleString()}</td>
@@ -2005,16 +2396,24 @@ export default function AuthPage() {
                   )}
                   {inspectionError && <p className="integration-error" role="alert">{inspectionError}</p>}
                   {sortedPages.length ? (
-                    <div className="integration-table-wrap" style={{ marginTop: 12 }}>
+                    <div className={`integration-table-wrap has-sticky-col ${tableDensity === "compact" ? "is-compact" : ""}`} style={{ marginTop: 12 }}>
                       <table>
                         <thead>
                           <tr>
                             {activePlan.features.bulkUrlInspection && <th>Select</th>}
                             <th>Page</th>
-                            <th className="num">Clicks</th>
-                            <th className="num">Impressions</th>
-                            <th className="num">CTR</th>
-                            <th className="num">Position</th>
+                            {(["clicks", "impressions", "ctr", "position"] as const).map((col) => (
+                              <th className="num" key={col}>
+                                <button
+                                  type="button"
+                                  className={`th-sort-btn ${pageSort === col ? "is-sorted" : ""}`}
+                                  onClick={() => setPageSort(col)}
+                                >
+                                  <span>{col === "ctr" ? "CTR" : col.charAt(0).toUpperCase() + col.slice(1)}</span>
+                                  {pageSort === col && <small aria-hidden="true">{col === "position" ? "↑" : "↓"}</small>}
+                                </button>
+                              </th>
+                            ))}
                             <th className="num">Sessions</th>
                             <th className="num">Conv.</th>
                             <th>Signal</th>
@@ -2025,9 +2424,13 @@ export default function AuthPage() {
                           {sortedPages.slice(0, 25).map((item) => {
                             const attr = attributionByUrl.get(item.name);
                             return (
-                              <tr key={item.name}>
+                              <tr
+                                key={item.name}
+                                className="is-clickable-row"
+                                onClick={() => setDrawer({ kind: "row", rowKind: "page", row: item })}
+                              >
                                 {activePlan.features.bulkUrlInspection && (
-                                  <td>
+                                  <td onClick={(event) => event.stopPropagation()}>
                                     <input
                                       type="checkbox"
                                       aria-label={`Select ${item.name} for bulk URL inspection`}
@@ -2078,6 +2481,11 @@ export default function AuthPage() {
                   </div>
                   <span>{report.opportunities.length} found</span>
                 </div>
+                <ClickLiftSimulator
+                  impressions={report.searchConsole.impressions}
+                  currentCtr={report.searchConsole.ctr}
+                  currentClicks={report.searchConsole.clicks}
+                />
                 <OpportunityScatterChart queries={report.searchConsole.queries} />
                 {report.opportunities.length ? report.opportunities.map((item) => {
                   const impact = estimateOpportunityImpact(item, report.searchConsole.ctr);
@@ -2207,6 +2615,15 @@ export default function AuthPage() {
             )}
 
             {/* Agency Hub: Portfolio, White-Label Branding, Webhooks & Team RBAC */}
+            {activeSection === "lab" && (
+              <StrategyLabPanel
+                report={report as unknown as Record<string, unknown> | null}
+                siteUrl={selectedSite}
+                onToast={(msg, tone) => pushToast(msg, tone === "error" ? "warning" : tone)}
+                onOpenStatCard={() => setStatCardOpen(true)}
+              />
+            )}
+
             {activeSection === "agency" && (
               <AgencyHubPanel
                 sites={portfolioSites}
@@ -2493,6 +2910,20 @@ export default function AuthPage() {
           onClose={() => setPaletteOpen(false)}
         />
 
+        <FloatingBulkDock
+          count={activeSection === "pages" ? selectedInspectionUrls.length : 0}
+          busy={Boolean(inspectingUrl)}
+          onInspect={inspectSelectedUrls}
+          onExport={() => {
+            if (!report) return;
+            const picked = new Set(selectedInspectionUrls);
+            const rows = sortedPages.filter((row) => picked.has(row.name));
+            downloadCsv("orgarank-selected-pages.csv", rows);
+            pushToast(`Exported ${rows.length} selected pages.`);
+          }}
+          onClear={() => setSelectedInspectionUrls([])}
+        />
+
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
         {/* Slide-over Detail Drawer */}
@@ -2501,15 +2932,83 @@ export default function AuthPage() {
             <aside className="slide-drawer" role="dialog" aria-modal="true" aria-label="Evidence details" onClick={(event) => event.stopPropagation()}>
               <div className="slide-drawer-head">
                 <div>
-                  <span className="plan-eyebrow">{drawer.kind === "opportunity" ? "Opportunity detail" : "URL Inspection"}</span>
-                  <h3>{drawer.kind === "opportunity" ? drawer.item.type.replaceAll("_", " ") : "Indexed status"}</h3>
+                  <span className="plan-eyebrow">
+                    {drawer.kind === "opportunity"
+                      ? "Opportunity detail"
+                      : drawer.kind === "row"
+                        ? (drawer.rowKind === "query" ? "Query snapshot" : "Landing page snapshot")
+                        : "URL Inspection"}
+                  </span>
+                  <h3>
+                    {drawer.kind === "opportunity"
+                      ? drawer.item.type.replaceAll("_", " ")
+                      : drawer.kind === "row"
+                        ? "Quick inspect"
+                        : "Indexed status"}
+                  </h3>
                 </div>
                 <button type="button" className="drawer-close-btn" aria-label="Close drawer" onClick={() => setDrawer(null)}>
                   <CloseIcon />
                 </button>
               </div>
 
-              {drawer.kind === "opportunity" ? (() => {
+              {drawer.kind === "row" ? (() => {
+                const siteCtr = report?.searchConsole.ctr || 0;
+                const ctrDeltaPts = (drawer.row.ctr - siteCtr) * 100;
+                return (
+                  <div className="slide-drawer-body">
+                    <b className="drawer-target">{drawer.row.name}</b>
+                    <p className="drawer-copy">
+                      {drawer.row.ctr >= siteCtr
+                        ? `Performing ${ctrDeltaPts.toFixed(1)} percentage points above your site average CTR (${(siteCtr * 100).toFixed(1)}%).`
+                        : `Currently ${Math.abs(ctrDeltaPts).toFixed(1)} percentage points below your site average CTR (${(siteCtr * 100).toFixed(1)}%).`}
+                    </p>
+                    <div className="drawer-metrics-grid">
+                      <div><small>Clicks</small><b>{drawer.row.clicks.toLocaleString()}</b></div>
+                      <div><small>Impressions</small><b>{drawer.row.impressions.toLocaleString()}</b></div>
+                      <div><small>CTR</small><b>{(drawer.row.ctr * 100).toFixed(2)}%</b></div>
+                      <div><small>Avg pos</small><b>{drawer.row.position.toFixed(1)}</b></div>
+                    </div>
+                    <div className="drawer-action-row">
+                      <button
+                        type="button"
+                        className="button button-dark"
+                        onClick={() => {
+                          setAnnotationPrefill({
+                            title: drawer.rowKind === "query" ? "Optimize query snippet & copy" : "Refresh landing page",
+                            target: drawer.row.name,
+                            category: drawer.rowKind === "query" ? "title_meta" : "content_update",
+                            notes: `Current position ${drawer.row.position.toFixed(1)}, CTR ${(drawer.row.ctr * 100).toFixed(1)}%, ${drawer.row.impressions.toLocaleString()} impressions.`,
+                          });
+                          setDrawer(null);
+                          setActiveSection("annotations");
+                        }}
+                      >
+                        <CalendarIcon />
+                        <span>Log change</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="auth-secondary"
+                        disabled={savingTarget}
+                        onClick={async () => {
+                          await addWatchlistTarget({
+                            kind: drawer.rowKind,
+                            target: drawer.row.name,
+                            targetPosition: drawer.rowKind === "query" ? Math.max(1, Math.round(drawer.row.position - 2)) : null,
+                            note: `Added from quick inspect (pos ${drawer.row.position.toFixed(1)})`,
+                          });
+                          pushToast(`Added to watchlist: ${drawer.row.name}`);
+                          setDrawer(null);
+                        }}
+                      >
+                        <BookmarkIcon filled />
+                        <span>Watch target</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })() : drawer.kind === "opportunity" ? (() => {
                 const impact = estimateOpportunityImpact(drawer.item, report?.searchConsole.ctr || 0);
                 return (
                   <div className="slide-drawer-body">
@@ -2606,7 +3105,100 @@ export default function AuthPage() {
             </aside>
           </div>
         )}
+
+        <ShareableStatCardModal
+          open={statCardOpen}
+          onClose={() => setStatCardOpen(false)}
+          siteLabel={selectedSite || workspace?.name || "OrgaRank Workspace"}
+          clicks={report?.searchConsole.clicks || 0}
+          impressions={report?.searchConsole.impressions || 0}
+          ctr={report?.searchConsole.ctr || 0}
+          position={report?.searchConsole.averagePosition || 0}
+        />
+
+        <ShortcutCheatSheetModal
+          open={shortcutsOpen}
+          onClose={() => setShortcutsOpen(false)}
+        />
+
+        {/* Mobile Bottom Thumb Navigation Bar */}
+        <nav className="mobile-bottom-nav no-print" aria-label="Quick mobile navigation">
+          {([
+            { id: "overview" as const, label: "Overview", icon: GridIcon },
+            { id: "queries" as const, label: "Queries", icon: SearchIcon },
+            { id: "pages" as const, label: "Pages", icon: BarChartIcon },
+            { id: "watchlist" as const, label: "Plan", icon: BookmarkIcon },
+          ]).map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                className={`mobile-bottom-tab ${activeSection === tab.id ? "is-active" : ""}`}
+                onClick={() => setActiveSection(tab.id)}
+              >
+                <Icon />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="mobile-bottom-tab"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="More sections"
+          >
+            <LayersIcon />
+            <span>More</span>
+          </button>
+        </nav>
       </div>
+    );
+  }
+
+  /* Interactive Strategy Lab Sandbox Preview (no auth required) */
+  if (sandboxPreview) {
+    return (
+      <main className="sandbox-preview-shell">
+        <div className="sandbox-preview-bar">
+          <div>
+            <strong>OrgaRank</strong> · {t.authSandboxBanner}
+          </div>
+          <div className="sandbox-preview-actions">
+            <button
+              type="button"
+              className="rtl-toggle-btn"
+              onClick={() => setRtlMode((curr) => !curr)}
+            >
+              {rtlMode ? "EN" : "AR"}
+            </button>
+            <button
+              type="button"
+              className="button button-light button-sm"
+              onClick={() => setSandboxPreview(false)}
+            >
+              {t.authBack}
+            </button>
+          </div>
+        </div>
+        <StrategyLabPanel
+          report={null}
+          siteUrl="https://orgarank.tech"
+          isSandbox
+          onToast={(msg, tone) => pushToast(msg, tone === "error" ? "warning" : tone)}
+          onOpenStatCard={() => setStatCardOpen(true)}
+        />
+        <ShareableStatCardModal
+          open={statCardOpen}
+          onClose={() => setStatCardOpen(false)}
+          siteLabel="orgarank.tech (Sandbox)"
+          clicks={0}
+          impressions={0}
+          ctr={0}
+          position={0}
+        />
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </main>
     );
   }
 
@@ -2615,10 +3207,20 @@ export default function AuthPage() {
     <main className="auth-page">
       <div className="auth-top">
         <Brand href="/" />
-        <a className="auth-back" href="/">
-          <ArrowLeftIcon />
-          <span>Back to website</span>
-        </a>
+        <div className="header-actions">
+          <button
+            type="button"
+            className="rtl-toggle-btn"
+            onClick={() => setRtlMode((curr) => !curr)}
+            aria-label={rtlMode ? "Switch to English LTR" : "Switch to Arabic RTL"}
+          >
+            {rtlMode ? "EN" : "AR"}
+          </button>
+          <a className="auth-back" href="/">
+            <ArrowLeftIcon />
+            <span>{t.authBack}</span>
+          </a>
+        </div>
       </div>
 
       <section className="auth-card" aria-labelledby="auth-title">
@@ -2632,10 +3234,10 @@ export default function AuthPage() {
           <>
             <div className="auth-eyebrow">
               <span className="eyebrow-rule" aria-hidden="true" />
-              <span>Your search workspace</span>
+              <span>{t.authEyebrow}</span>
             </div>
-            <h1 id="auth-title">A clearer view of organic search starts here.</h1>
-            <p className="auth-description">Sign in with Google. Your first sign-in creates a private workspace for your account.</p>
+            <h1 id="auth-title">{t.authTitle}</h1>
+            <p className="auth-description">{t.authDesc}</p>
             {error && (
               <div className="auth-message auth-inline-alert" role="alert">
                 <AlertTriangleIcon />
@@ -2650,17 +3252,25 @@ export default function AuthPage() {
             ) : (
               <a className="auth-primary" href="/api/auth/google/start">
                 <span className="google-mark-circle"><GoogleBadgeIcon /></span>
-                <span>Continue with Google</span>
+                <span>{t.authGoogleBtn}</span>
                 <ArrowIcon />
               </a>
             )}
+            <button
+              type="button"
+              className="auth-sandbox-btn"
+              onClick={() => setSandboxPreview(true)}
+            >
+              <span>{t.authSandboxBtn}</span>
+              <ArrowIcon />
+            </button>
             <p className="auth-legal">
               By continuing, you agree to our <a href="/terms.html">Terms of Service</a> and acknowledge our <a href="/privacy.html">Privacy Policy</a>.
             </p>
           </>
         )}
       </section>
-      <footer className="auth-footer">Organic search intelligence · OrgaRank</footer>
+      <footer className="auth-footer">{t.authFooter}</footer>
     </main>
   );
 }

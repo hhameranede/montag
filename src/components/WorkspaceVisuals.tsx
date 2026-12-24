@@ -303,12 +303,24 @@ export function SmoothTrendChart({
   label,
   points,
   previousValues,
+  markers,
 }: {
   label: string;
   points: Array<{ date: string; value: number }>;
   previousValues?: number[];
+  markers?: Array<{ date: string; title: string; category?: string }>;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const markerMap = useMemo(() => {
+    const map = new Map<string, Array<{ date: string; title: string; category?: string }>>();
+    for (const marker of markers || []) {
+      const list = map.get(marker.date) || [];
+      list.push(marker);
+      map.set(marker.date, list);
+    }
+    return map;
+  }, [markers]);
 
   if (!points.length) {
     return <p className="trend-empty">No daily data is available for this metric in the selected period.</p>;
@@ -346,6 +358,7 @@ export function SmoothTrendChart({
   const activePoint = activeIdx !== null ? points[activeIdx] : null;
   const activeCoord = activeIdx !== null ? coords[activeIdx] : null;
   const activePrev = activeIdx !== null && hasPrevious ? previousValues[activeIdx] : null;
+  const activeMarkers = activePoint ? markerMap.get(activePoint.date) || [] : [];
 
   function formatShortDate(iso: string) {
     return new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
@@ -377,6 +390,18 @@ export function SmoothTrendChart({
         <path className="trend-area-fade" d={areaPath} fill="url(#liveSmoothFill)" />
         {prevPath && <path className="trend-compare-line" d={prevPath} fill="none" />}
         <path className="trend-main-curve svg-draw-path" pathLength={1} d={mainPath} fill="none" />
+
+        {points.map((pt, idx) => {
+          const dayMarkers = markerMap.get(pt.date);
+          if (!dayMarkers?.length) return null;
+          const x = coords[idx].x;
+          return (
+            <g key={`pin-${pt.date}`} className="trend-pin-group">
+              <line x1={x} y1={topY - 8} x2={x} y2={bottomY} className="trend-pin-line" strokeDasharray="2 3" />
+              <circle cx={x} cy={topY - 10} r="4.5" className="trend-pin-dot" />
+            </g>
+          );
+        })}
 
         {activeCoord && (
           <line
@@ -417,6 +442,13 @@ export function SmoothTrendChart({
           <b>{activePoint.value.toLocaleString()} {label.toLowerCase()}</b>
           {activePrev !== null && (
             <span className="trend-tooltip-prev">Prior half: {activePrev.toLocaleString()}</span>
+          )}
+          {activeMarkers.length > 0 && (
+            <div className="trend-tooltip-pins">
+              {activeMarkers.slice(0, 2).map((pin, pinIdx) => (
+                <span key={`${pin.title}-${pinIdx}`}>Change: {pin.title}</span>
+              ))}
+            </div>
           )}
         </div>
       )}
