@@ -58,14 +58,31 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_TOKEN_ENCRYPTION_KEY: ${{ secrets.GOOGLE_TOKEN_ENCRYPTION_KEY }}
+          PADDLE_API_KEY: ${{ secrets.PADDLE_API_KEY }}
+          PADDLE_PRICE_DEVELOPER_MONTHLY: ${{ secrets.PADDLE_PRICE_DEVELOPER_MONTHLY }}
+          PADDLE_PRICE_DEVELOPER_ANNUAL: ${{ secrets.PADDLE_PRICE_DEVELOPER_ANNUAL }}
+          PADDLE_PRICE_PRO_MONTHLY: ${{ secrets.PADDLE_PRICE_PRO_MONTHLY }}
+          PADDLE_PRICE_PRO_ANNUAL: ${{ secrets.PADDLE_PRICE_PRO_ANNUAL }}
+          PADDLE_WEBHOOK_SECRET: ${{ secrets.PADDLE_WEBHOOK_SECRET }}
         run: |
           node --input-type=module <<'NODE'
           import { writeFileSync } from "node:fs";
           const required = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_ENCRYPTION_KEY"];
+          const optional = [
+            "PADDLE_API_KEY",
+            "PADDLE_PRICE_DEVELOPER_MONTHLY",
+            "PADDLE_PRICE_DEVELOPER_ANNUAL",
+            "PADDLE_PRICE_PRO_MONTHLY",
+            "PADDLE_PRICE_PRO_ANNUAL",
+            "PADDLE_WEBHOOK_SECRET",
+          ];
           const secrets = Object.fromEntries(required.map((key) => [key, process.env[key]]));
           const missing = required.filter((key) => !secrets[key]);
           if (missing.length) {
             throw new Error(`Missing required GitHub Actions secrets: ${missing.join(", ")}`);
+          }
+          for (const key of optional) {
+            if (process.env[key]) secrets[key] = process.env[key];
           }
           writeFileSync(
             `${process.env.RUNNER_TEMP}/orgarank-worker-secrets.json`,
