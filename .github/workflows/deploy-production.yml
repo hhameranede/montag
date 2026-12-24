@@ -58,7 +58,8 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_TOKEN_ENCRYPTION_KEY: ${{ secrets.GOOGLE_TOKEN_ENCRYPTION_KEY }}
-          PADDLE_API_KEY: ${{ secrets.PADDLE_API_KEY }}
+          # Use a separate least-privilege runtime key; never deploy the catalog-provisioning key.
+          PADDLE_RUNTIME_API_KEY: ${{ secrets.PADDLE_RUNTIME_API_KEY }}
           PADDLE_PRICE_DEVELOPER_MONTHLY: ${{ secrets.PADDLE_PRICE_DEVELOPER_MONTHLY }}
           PADDLE_PRICE_DEVELOPER_ANNUAL: ${{ secrets.PADDLE_PRICE_DEVELOPER_ANNUAL }}
           PADDLE_PRICE_PRO_MONTHLY: ${{ secrets.PADDLE_PRICE_PRO_MONTHLY }}
@@ -69,7 +70,7 @@ jobs:
           import { writeFileSync } from "node:fs";
           const required = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_ENCRYPTION_KEY"];
           const optional = [
-            "PADDLE_API_KEY",
+            "PADDLE_RUNTIME_API_KEY",
             "PADDLE_PRICE_DEVELOPER_MONTHLY",
             "PADDLE_PRICE_DEVELOPER_ANNUAL",
             "PADDLE_PRICE_PRO_MONTHLY",
@@ -82,7 +83,7 @@ jobs:
             throw new Error(`Missing required GitHub Actions secrets: ${missing.join(", ")}`);
           }
           for (const key of optional) {
-            if (process.env[key]) secrets[key] = process.env[key];
+            if (process.env[key]) secrets[key === "PADDLE_RUNTIME_API_KEY" ? "PADDLE_API_KEY" : key] = process.env[key];
           }
           writeFileSync(
             `${process.env.RUNNER_TEMP}/orgarank-worker-secrets.json`,
