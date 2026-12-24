@@ -17,7 +17,7 @@ import {
 } from "../server/agency-suite.js";
 import {
   handleBillingRequest,
-  verifyStripeWebhookSignature,
+  verifyPaddleWebhookSignature,
 } from "../server/billing.js";
 import { handleWorkspaceToolsRequest } from "../server/workspace-tools.js";
 
@@ -60,12 +60,12 @@ async function seedUserWithSession(db, { userId, email, name, workspaceId, role,
   return `__Host-orgarank_session=${token}`;
 }
 
-async function signStripePayload(payload, secret, timestamp = Math.floor(Date.now() / 1000)) {
+async function signPaddlePayload(payload, secret, timestamp = Math.floor(Date.now() / 1000)) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(`${timestamp}.${payload}`));
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(`${timestamp}:${payload}`));
   const hex = Array.from(new Uint8Array(sigBuf), (b) => b.toString(16).padStart(2, "0")).join("");
-  return `t=${timestamp},v1=${hex}`;
+  return `ts=${timestamp};h1=${hex}`;
 }
 
 test("extractContentGroup, buildContentGroups, buildKeywordClusters, and buildPeriodComparison work deterministically", () => {
@@ -299,15 +299,14 @@ test("agency suite API enforces auth, origin, RBAC, masked webhooks, and team in
   assert.equal(pubJson.report.branding.hideOrgarankBrand, true);
 });
 
-test("billing API verifies Stripe HMAC signatures, stays honest when unconfigured, and updates plans idempotently", async () => {
-  const secret = "whsec_test_secret_123";
-  const payload = JSON.stringify({ id: "evt_1", type: "checkout.session.completed" });
-  const nowSec = 1_700_000_000;
-  const validSig = await signStripePayload(payload, secret, nowSec);
-
-  assert.equal(await verifyStripeWebhookSignature(payload, validSig, secret, nowSec), true);
-  assert.equal(await verifyStripeWebhookSignature(`${payload} `, validSig, secret, nowSec), false);
-  assert.equal(await verifyStripeWebhookSignature(payload, validSig, secret, nowSec + 400), false);
+test("billing API verifies Paddle signatures and grants plans only from mapped subscription events", async () => {
+  const secret = "pdl_ntfset_test_secret_123";
+  const nowSec = Math.floor(Date.now() / 1000);
+  const sample = JSON.stringify({ event_id: "evt_sample", event_type: "subscription.activated" });
+  const validSig = await signPaddlePayload(sample, secret, nowSec);
+  assert.equal(await verifyPaddleWebhookSignature(sample, validSig, secret, nowSec), true);
+  assert.equal(await verifyPaddleWebhookSignature(`${sample} `, validSig, secret, nowSec), false);
+  assert.equal(await verifyPaddleWebhookSignature(sample, validSig, secret, nowSec + 400), false);
 
   const db = createTestDb();
   const origin = "https://orgarank.test";
@@ -320,7 +319,6 @@ test("billing API verifies Stripe HMAC signatures, stays honest when unconfigure
     token: "tok_bill_p5",
   });
 
-  // Unconfigured env returns honest 503
   const statusUnconf = await handleBillingRequest(new Request(`${origin}/api/billing/status`, {
     headers: { Cookie: cookie },
   }), { DB: db.DB });
@@ -335,28 +333,57 @@ test("billing API verifies Stripe HMAC signatures, stays honest when unconfigure
   assert.equal(checkoutUnconf.status, 503);
   assert.equal((await checkoutUnconf.json()).error, "billing_not_configured");
 
-  // Valid webhook updates user plan once, duplicate event_id is ignored
-  const webhookEnv = { DB: db.DB, STRIPE_WEBHOOK_SECRET: secret };
-  const eventBody = JSON.stringify({
-    id: "evt_checkout_001",
-    type: "checkout.session.completed",
-    data: { object: { client_reference_id: "usr_bill", metadata: { user_id: "usr_bill", plan: "pro" } } },
-  });
-  const sig = await signStripePayload(eventBody, secret);
-
+  const webhookEnv = {
+    DB: db.DB,
+    PADDLE_WEBHOOK_SECRET: secret,
+    PADDLE_PRICE_DEVELOPER: "pri_developer_test",
+    PADDLE_PRICE_PRO: "pri_pro_test",
+  };
+  const occurredAt = new Date().toISOString();
+  const activatedEvent = {
+    event_id: "evt_paddle_activated_001",
+    event_type: "subscription.activated",
+    occurred_at: occurredAt,
+    data: {
+      id: "sub_paddle_test_001",
+      status: "active",
+      customer_id: "ctm_paddle_test_001",
+      custom_data: { orgarank_user_id: "usr_bill", orgarank_plan: "pro" },
+      items: [{ price: { id: "pri_developer_test" } }],
+      current_billing_period: { ends_at: "2027-01-24T00:00:00Z" },
+    },
+  };
+  const eventBody = JSON.stringify(activatedEvent);
+  const sig = await signPaddlePayload(eventBody, secret);
   const wh1 = await handleBillingRequest(new Request(`${origin}/api/billing/webhook`, {
     method: "POST",
-    headers: { "Stripe-Signature": sig, "Content-Type": "application/json" },
+    headers: { "Paddle-Signature": sig, "Content-Type": "application/json" },
     body: eventBody,
   }), webhookEnv);
   assert.equal(wh1.status, 200);
-  assert.equal(db.sqlite.prepare("SELECT plan FROM users WHERE id = 'usr_bill'").get().plan, "pro");
+  assert.equal(db.sqlite.prepare("SELECT plan FROM users WHERE id = 'usr_bill'").get().plan, "developer");
+  assert.equal(db.sqlite.prepare("SELECT status FROM paddle_subscriptions WHERE subscription_id = 'sub_paddle_test_001'").get().status, "active");
 
   const wh2 = await handleBillingRequest(new Request(`${origin}/api/billing/webhook`, {
     method: "POST",
-    headers: { "Stripe-Signature": sig, "Content-Type": "application/json" },
+    headers: { "Paddle-Signature": sig, "Content-Type": "application/json" },
     body: eventBody,
   }), webhookEnv);
   assert.equal(wh2.status, 200);
   assert.equal((await wh2.json()).duplicate, true);
+
+  const canceledBody = JSON.stringify({
+    event_id: "evt_paddle_canceled_002",
+    event_type: "subscription.canceled",
+    occurred_at: new Date(Date.now() + 1000).toISOString(),
+    data: { id: "sub_paddle_test_001", status: "canceled", items: [{ price: { id: "pri_developer_test" } }] },
+  });
+  const canceledSig = await signPaddlePayload(canceledBody, secret);
+  const canceled = await handleBillingRequest(new Request(`${origin}/api/billing/webhook`, {
+    method: "POST",
+    headers: { "Paddle-Signature": canceledSig, "Content-Type": "application/json" },
+    body: canceledBody,
+  }), webhookEnv);
+  assert.equal(canceled.status, 200);
+  assert.equal(db.sqlite.prepare("SELECT plan FROM users WHERE id = 'usr_bill'").get().plan, "free");
 });
