@@ -37,9 +37,9 @@ export async function provisionCatalog({ apiKey, confirmation, fetchImpl = fetch
     return payload;
   };
 
-  const productPage = await request("GET", "/products?per_page=100");
+  const productPage = await request("GET", "/products?status=active%2Carchived&per_page=200");
   if (productPage?.meta?.pagination?.has_more) {
-    throw new Error("Catalog preflight stopped: more than 100 products exist; manual review is required.");
+    throw new Error("Catalog preflight stopped: more than 200 products exist; manual review is required.");
   }
   const matchingProducts = (productPage.data || []).filter((item) => item.name === "OrgaRank");
   if (matchingProducts.length > 1) {
@@ -61,9 +61,9 @@ export async function provisionCatalog({ apiKey, confirmation, fetchImpl = fetch
     throw new Error("Catalog preflight stopped: the OrgaRank product is missing, inactive, or not categorized as SaaS.");
   }
 
-  const pricePage = await request("GET", `/prices?product_id=${encodeURIComponent(product.id)}&per_page=100`);
+  const pricePage = await request("GET", `/prices?product_id=${encodeURIComponent(product.id)}&status=active%2Carchived&per_page=200`);
   if (pricePage?.meta?.pagination?.has_more) {
-    throw new Error("Catalog preflight stopped: more than 100 prices exist for OrgaRank; manual review is required.");
+    throw new Error("Catalog preflight stopped: more than 200 prices exist for OrgaRank; manual review is required.");
   }
   const existingPrices = pricePage.data || [];
   const prices = {};
