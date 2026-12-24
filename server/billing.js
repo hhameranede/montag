@@ -61,8 +61,9 @@ function priceIdFromSubscription(subscription) {
   return item?.price?.id || item?.price_id || null;
 }
 function planForPrice(priceId, env) {
-  if (priceId && priceId === env.PADDLE_PRICE_DEVELOPER) return "developer";
-  if (priceId && priceId === env.PADDLE_PRICE_PRO) return "pro";
+  if (!priceId) return null;
+  if ([env.PADDLE_PRICE_DEVELOPER_MONTHLY, env.PADDLE_PRICE_DEVELOPER_ANNUAL].includes(priceId)) return "developer";
+  if ([env.PADDLE_PRICE_PRO_MONTHLY, env.PADDLE_PRICE_PRO_ANNUAL].includes(priceId)) return "pro";
   return null;
 }
 function subscriptionStatusForEvent(eventType, subscription) {
@@ -76,8 +77,8 @@ export async function handleBillingRequest(request, env) {
   const path = new URL(request.url).pathname;
   if (!["/api/billing/status", "/api/billing/checkout-session", "/api/billing/webhook"].includes(path)) return null;
   const apiBase = paddleApiBase(env);
-  const developerConfigured = Boolean(env.PADDLE_API_KEY && env.PADDLE_PRICE_DEVELOPER && apiBase);
-  const proConfigured = Boolean(env.PADDLE_API_KEY && env.PADDLE_PRICE_PRO && apiBase);
+  const developerConfigured = Boolean(env.PADDLE_API_KEY && env.PADDLE_PRICE_DEVELOPER_MONTHLY && env.PADDLE_PRICE_DEVELOPER_ANNUAL && apiBase);
+  const proConfigured = Boolean(env.PADDLE_API_KEY && env.PADDLE_PRICE_PRO_MONTHLY && env.PADDLE_PRICE_PRO_ANNUAL && apiBase);
   const configured = developerConfigured && proConfigured && Boolean(env.PADDLE_WEBHOOK_SECRET);
 
   if (path === "/api/billing/status") {
@@ -87,7 +88,14 @@ export async function handleBillingRequest(request, env) {
     const subscription = await env.DB.prepare(`SELECT subscription_id, plan, status, current_billing_period_ends_at FROM paddle_subscriptions WHERE user_id = ? AND status IN ('active', 'trialing', 'past_due', 'paused') ORDER BY updated_at DESC LIMIT 1`).bind(auth.userId).first();
     return json({
       provider: "paddle", configured, activePlan: auth.plan,
-      availablePlans: { developer: developerConfigured, pro: proConfigured },
+      availablePlans: {
+        developer: developerConfigured,
+        pro: proConfigured,
+        billingPeriods: {
+          monthly: Boolean(env.PADDLE_PRICE_DEVELOPER_MONTHLY && env.PADDLE_PRICE_PRO_MONTHLY),
+          annual: Boolean(env.PADDLE_PRICE_DEVELOPER_ANNUAL && env.PADDLE_PRICE_PRO_ANNUAL),
+        },
+      },
       subscription: subscription ? { id: subscription.subscription_id, plan: subscription.plan, status: subscription.status, currentPeriodEndsAt: subscription.current_billing_period_ends_at } : null,
     });
   }
@@ -104,7 +112,11 @@ export async function handleBillingRequest(request, env) {
     try { body = JSON.parse(rawBody); } catch { return json({ error: "invalid_json" }, 400); }
     const planKey = String(body?.plan || "").toLowerCase();
     if (!ALLOWED_PLANS.has(planKey)) return json({ error: "invalid_plan" }, 400);
-    const priceId = planKey === "pro" ? env.PADDLE_PRICE_PRO : env.PADDLE_PRICE_DEVELOPER;
+    const billingPeriod = body?.billingPeriod === undefined ? "monthly" : String(body.billingPeriod).toLowerCase();
+    if (!["monthly", "annual"].includes(billingPeriod)) return json({ error: "invalid_billing_period" }, 400);
+    const priceId = planKey === "pro"
+      ? (billingPeriod === "annual" ? env.PADDLE_PRICE_PRO_ANNUAL : env.PADDLE_PRICE_PRO_MONTHLY)
+      : (billingPeriod === "annual" ? env.PADDLE_PRICE_DEVELOPER_ANNUAL : env.PADDLE_PRICE_DEVELOPER_MONTHLY);
     if (!priceId) return json({ error: "billing_not_configured", message: "The selected Paddle plan has no active price configured yet." }, 503);
     const existing = await env.DB.prepare(`SELECT subscription_id FROM paddle_subscriptions WHERE user_id = ? AND status IN ('active', 'trialing', 'past_due', 'paused') ORDER BY updated_at DESC LIMIT 1`).bind(auth.userId).first();
     if (existing) return json({ error: "subscription_already_exists", message: "An existing subscription is linked to this account. Manage or cancel it before starting another checkout." }, 409);
@@ -112,7 +124,7 @@ export async function handleBillingRequest(request, env) {
     const paddleResponse = await fetch(`${apiBase}/transactions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${env.PADDLE_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ items: [{ price_id: priceId, quantity: 1 }], collection_mode: "automatic", custom_data: { orgarank_user_id: auth.userId, orgarank_plan: planKey } }),
+      body: JSON.stringify({ items: [{ price_id: priceId, quantity: 1 }], collection_mode: "automatic", custom_data: { orgarank_user_id: auth.userId, orgarank_plan: planKey, orgarank_billing_period: billingPeriod } }),
       signal: AbortSignal.timeout(10000),
     });
     if (!paddleResponse.ok) return json({ error: "paddle_transaction_failed" }, 502);
