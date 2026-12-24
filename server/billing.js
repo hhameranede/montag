@@ -155,7 +155,7 @@ export async function handleBillingRequest(request, env) {
     const subscription = event?.data || {};
     const subscriptionId = String(subscription.id || "");
     if (!subscriptionId) return json({ error: "invalid_subscription_event" }, 400);
-    const previous = await env.DB.prepare("SELECT user_id, plan, price_id, customer_id FROM paddle_subscriptions WHERE subscription_id = ? LIMIT 1").bind(subscriptionId).first();
+    const previous = await env.DB.prepare("SELECT user_id, plan, price_id, customer_id, status FROM paddle_subscriptions WHERE subscription_id = ? LIMIT 1").bind(subscriptionId).first();
     const customData = subscription.custom_data || {};
     const userId = String(customData.orgarank_user_id || previous?.user_id || "");
     const priceId = priceIdFromSubscription(subscription) || previous?.price_id || "";
