@@ -872,6 +872,7 @@ function App() {
               <a href="#transform">Raw to priority</a>
               <a href="#showcase">Product showcase</a>
               <a href="#signals">Signal library</a>
+              <a href="/pricing.html">Pricing & plans</a>
               <a href="#pricing">Plan entitlements</a>
             </div>
 
@@ -886,8 +887,10 @@ function App() {
             <div className="footer-col">
               <b>Account &amp; Legal</b>
               <a href="/login">Sign in with Google</a>
-              <a href="/privacy.html">Privacy Policy</a>
+              <a href="/pricing.html">Pricing</a>
               <a href="/terms.html">Terms of Service</a>
+              <a href="/privacy.html">Privacy Policy</a>
+              <a href="/refunds.html">Refund Policy</a>
               <a href="https://orgarank.tech">orgarank.tech</a>
             </div>
           </div>
