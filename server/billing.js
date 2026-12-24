@@ -105,7 +105,7 @@ export async function handleBillingRequest(request, env) {
     if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
     const auth = await authenticateUser(request, env);
     if (auth.error) return auth.error;
-    if (!env.PADDLE_API_KEY || !apiBase) return json({ error: "billing_not_configured", message: "Paddle billing is not configured on this server yet." }, 503);
+    if (!env.PADDLE_API_KEY || !apiBase || !env.PADDLE_WEBHOOK_SECRET) return json({ error: "billing_not_configured", message: "Paddle checkout is unavailable until API credentials, prices, and the verified webhook destination are configured." }, 503);
     const rawBody = await request.text();
     if (rawBody.length > 4096) return json({ error: "request_too_large" }, 413);
     let body;
