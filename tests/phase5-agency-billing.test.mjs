@@ -333,6 +333,31 @@ test("billing API verifies Paddle signatures and grants plans only from mapped s
   assert.equal(checkoutUnconf.status, 503);
   assert.equal((await checkoutUnconf.json()).error, "billing_not_configured");
 
+  // Never create a payable Paddle transaction until the webhook signing secret is configured.
+  const originalFetch = globalThis.fetch;
+  let paddleRequests = 0;
+  globalThis.fetch = async () => {
+    paddleRequests += 1;
+    return new Response(JSON.stringify({ data: { id: "txn_should_not_exist", checkout: { url: "https://sandbox-checkout.paddle.com/test" } } }), { status: 201, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const checkoutWithoutWebhook = await handleBillingRequest(new Request(`${origin}/api/billing/checkout-session`, {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ plan: "developer", billingPeriod: "monthly" }),
+    }), {
+      DB: db.DB,
+      PADDLE_API_KEY: "pdl_test_runtime_key",
+      PADDLE_API_BASE_URL: "https://sandbox-api.paddle.com",
+      PADDLE_PRICE_DEVELOPER_MONTHLY: "pri_developer_monthly_test",
+    });
+    assert.equal(checkoutWithoutWebhook.status, 503);
+    assert.equal((await checkoutWithoutWebhook.json()).error, "billing_not_configured");
+    assert.equal(paddleRequests, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
   const webhookEnv = {
     DB: db.DB,
     PADDLE_WEBHOOK_SECRET: secret,
