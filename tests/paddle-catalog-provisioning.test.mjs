@@ -101,3 +101,38 @@ test("does not create a price if a named price already has different terms", asy
     /already exists with a different amount/,
   );
 });
+
+test("does not create a duplicate when an archived OrgaRank product exists", async () => {
+  let productWrites = 0;
+  const fetchImpl = async (url, init) => {
+    if (new URL(url).pathname === "/products") {
+      if (init.method === "POST") productWrites += 1;
+      return response({ data: [{ ...product, status: "archived" }], meta: { pagination: { has_more: false } } });
+    }
+    throw new Error("Price lookup must not run for an archived product");
+  };
+  await assert.rejects(
+    provisionCatalog({ apiKey: "test-key", confirmation: CONFIRMATION, fetchImpl }),
+    /inactive/,
+  );
+  assert.equal(productWrites, 0);
+});
+
+test("does not reuse an archived price or create a replacement with the same terms", async () => {
+  const archived = { ...makePrice(specs[0], 0), status: "archived" };
+  let priceWrites = 0;
+  const fetchImpl = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path === "/products") return response({ data: [product], meta: { pagination: { has_more: false } } });
+    if (path === "/prices") {
+      if (init.method === "POST") priceWrites += 1;
+      return response({ data: [archived], meta: { pagination: { has_more: false } } });
+    }
+    throw new Error("Unexpected request");
+  };
+  await assert.rejects(
+    provisionCatalog({ apiKey: "test-key", confirmation: CONFIRMATION, fetchImpl }),
+    /active price matching/,
+  );
+  assert.equal(priceWrites, 0);
+});
