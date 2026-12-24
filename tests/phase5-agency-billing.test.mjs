@@ -399,6 +399,51 @@ test("billing API verifies Paddle signatures and grants plans only from mapped s
   assert.equal(wh2.status, 200);
   assert.equal((await wh2.json()).duplicate, true);
 
+  // Existing paid subscriptions retain their plan while Paddle retries payment.
+  const pastDueBody = JSON.stringify({
+    event_id: "evt_paddle_past_due_002",
+    event_type: "subscription.past_due",
+    occurred_at: new Date(Date.now() + 1000).toISOString(),
+    data: { id: "sub_paddle_test_001", status: "past_due", items: [{ price: { id: "pri_developer_annual_test" } }] },
+  });
+  const pastDueSig = await signPaddlePayload(pastDueBody, secret);
+  const pastDue = await handleBillingRequest(new Request(`${origin}/api/billing/webhook`, {
+    method: "POST",
+    headers: { "Paddle-Signature": pastDueSig, "Content-Type": "application/json" },
+    body: pastDueBody,
+  }), webhookEnv);
+  assert.equal(pastDue.status, 200);
+  assert.equal(db.sqlite.prepare("SELECT plan FROM users WHERE id = 'usr_bill'").get().plan, "developer");
+  assert.equal(db.sqlite.prepare("SELECT status FROM paddle_subscriptions WHERE subscription_id = 'sub_paddle_test_001'").get().status, "past_due");
+
+  // A first-seen past_due event must not create a free paid entitlement.
+  await seedUserWithSession(db, {
+    userId: "usr_new_past_due",
+    email: "new-past-due@orgarank.test",
+    name: "New Past Due User",
+    workspaceId: "ws_new_past_due",
+    role: "owner",
+    token: "tok_new_past_due",
+  });
+  const firstPastDueBody = JSON.stringify({
+    event_id: "evt_paddle_first_past_due_003",
+    event_type: "subscription.past_due",
+    occurred_at: new Date(Date.now() + 2000).toISOString(),
+    data: {
+      id: "sub_paddle_first_past_due", status: "past_due",
+      custom_data: { orgarank_user_id: "usr_new_past_due" },
+      items: [{ price: { id: "pri_pro_monthly_test" } }],
+    },
+  });
+  const firstPastDueSig = await signPaddlePayload(firstPastDueBody, secret);
+  const firstPastDue = await handleBillingRequest(new Request(`${origin}/api/billing/webhook`, {
+    method: "POST",
+    headers: { "Paddle-Signature": firstPastDueSig, "Content-Type": "application/json" },
+    body: firstPastDueBody,
+  }), webhookEnv);
+  assert.equal(firstPastDue.status, 200);
+  assert.equal(db.sqlite.prepare("SELECT plan FROM users WHERE id = 'usr_new_past_due'").get().plan, "free");
+
   const canceledBody = JSON.stringify({
     event_id: "evt_paddle_canceled_002",
     event_type: "subscription.canceled",

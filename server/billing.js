@@ -155,14 +155,21 @@ export async function handleBillingRequest(request, env) {
     const subscription = event?.data || {};
     const subscriptionId = String(subscription.id || "");
     if (!subscriptionId) return json({ error: "invalid_subscription_event" }, 400);
-    const previous = await env.DB.prepare("SELECT user_id, plan, price_id, customer_id FROM paddle_subscriptions WHERE subscription_id = ? LIMIT 1").bind(subscriptionId).first();
+    const previous = await env.DB.prepare("SELECT user_id, plan, price_id, customer_id, status FROM paddle_subscriptions WHERE subscription_id = ? LIMIT 1").bind(subscriptionId).first();
     const customData = subscription.custom_data || {};
     const userId = String(customData.orgarank_user_id || previous?.user_id || "");
     const priceId = priceIdFromSubscription(subscription) || previous?.price_id || "";
     const mappedPlan = priceId ? planForPrice(priceId, env) : previous?.plan || null;
     if (!userId || !mappedPlan || !ALLOWED_PLANS.has(mappedPlan)) return json({ error: "subscription_mapping_unavailable" }, 503);
     const status = subscriptionStatusForEvent(eventType, subscription);
-    const entitledPlan = status === "active" || status === "trialing" ? mappedPlan : "free";
+    // A past_due event keeps an already-entitled subscription in its grace period,
+    // but must never grant paid access when it is the first event we have seen.
+    const hasExistingGraceEntitlement = status === "past_due"
+      && previous
+      && previous.user_id === userId
+      && previous.plan === mappedPlan
+      && ["active", "trialing", "past_due"].includes(previous.status);
+    const entitledPlan = status === "active" || status === "trialing" || hasExistingGraceEntitlement ? mappedPlan : "free";
     const now = new Date().toISOString();
     const currentPeriodEndsAt = subscription?.current_billing_period?.ends_at || null;
     await env.DB.prepare(`INSERT INTO paddle_subscriptions (subscription_id, user_id, customer_id, price_id, plan, status, current_billing_period_ends_at, last_event_at, created_at, updated_at)
