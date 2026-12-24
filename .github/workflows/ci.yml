@@ -32,7 +32,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Run authentication security tests
-        run: npm test
+        run: node --experimental-sqlite --test
 
       - name: Exercise OAuth rate-limit SQL with SQLite
         run: python3 tests/oauth_rate_limit_sqlite_test.py
