@@ -1022,7 +1022,7 @@ export default function AuthPage() {
       });
       const value = await response.json() as { url?: string; error?: string; message?: string };
       if (!response.ok || !value.url) {
-        setBillingNotice(value.message || (value.error === "billing_not_configured" ? "Stripe billing is not configured on this server yet." : "Could not start checkout."));
+        setBillingNotice(value.message || (value.error === "billing_not_configured" ? "Paddle billing is not configured on this server yet." : "Could not start checkout."));
         return;
       }
       window.location.assign(value.url);
@@ -2442,8 +2442,8 @@ export default function AuthPage() {
                   )}
                   <small className="plan-provisioning-note">
                     {billingStatus?.configured
-                      ? "Subscriptions are processed securely via Stripe Checkout and activated automatically upon verified webhook confirmation."
-                      : "Stripe billing keys are not configured on this environment yet. Add STRIPE_SECRET_KEY, price IDs, and STRIPE_WEBHOOK_SECRET in your server environment to enable live upgrades."}
+                      ? "Subscriptions are processed securely via Paddle Checkout and activated automatically after verified webhook confirmation."
+                      : "Paddle billing is not configured on this environment yet. Configure PADDLE_API_KEY, both Paddle price IDs, and PADDLE_WEBHOOK_SECRET to enable upgrades."}
                   </small>
                 </section>
 
