@@ -199,6 +199,11 @@ const env = {
   GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || "",
   GOOGLE_REDIRECT_URI: process.env.GOOGLE_REDIRECT_URI || "",
   GOOGLE_TOKEN_ENCRYPTION_KEY: process.env.GOOGLE_TOKEN_ENCRYPTION_KEY || "",
+  PADDLE_API_KEY: process.env.PADDLE_API_KEY || "",
+  PADDLE_PRICE_DEVELOPER: process.env.PADDLE_PRICE_DEVELOPER || "",
+  PADDLE_PRICE_PRO: process.env.PADDLE_PRICE_PRO || "",
+  PADDLE_WEBHOOK_SECRET: process.env.PADDLE_WEBHOOK_SECRET || "",
+  PADDLE_API_BASE_URL: process.env.PADDLE_API_BASE_URL || "https://api.paddle.com",
 };
 
 let viteServer = null;
