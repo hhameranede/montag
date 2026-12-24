@@ -3,7 +3,7 @@ const ALLOWED_PLANS = new Set(["developer", "pro"]);
 const encoder = new TextEncoder();
 const PADDLE_PRODUCTION_API = "https://api.paddle.com";
 const PADDLE_SANDBOX_API = "https://sandbox-api.paddle.com";
-const SUBSCRIPTION_EVENTS = new Set(["subscription.activated", "subscription.updated", "subscription.canceled", "subscription.paused", "subscription.past_due", "subscription.resumed", "subscription.trialing"]);
+const SUBSCRIPTION_EVENTS = new Set(["subscription.created", "subscription.activated", "subscription.updated", "subscription.canceled", "subscription.paused", "subscription.past_due", "subscription.resumed", "subscription.trialing"]);
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -46,7 +46,7 @@ export async function verifyPaddleWebhookSignature(payload, signatureHeader, sec
   }));
   const timestamp = Number(parts.ts);
   const signatures = String(parts.h1 || "").split(" ").filter(Boolean);
-  if (!Number.isInteger(timestamp) || !signatures.length || Math.abs(nowSeconds - timestamp) > 300) return false;
+  if (!Number.isInteger(timestamp) || !signatures.length || Math.abs(nowSeconds - timestamp) > 5) return false;
   const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signed = await crypto.subtle.sign("HMAC", key, encoder.encode(`${timestamp}:${payload}`));
   const expected = Array.from(new Uint8Array(signed), (byte) => byte.toString(16).padStart(2, "0")).join("");
