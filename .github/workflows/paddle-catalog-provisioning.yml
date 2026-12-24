@@ -1,0 +1,43 @@
+name: Provision OrgaRank Paddle Catalog
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type CREATE ORGARANK PADDLE CATALOG to create/reuse the live product and four prices
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orgarank-paddle-catalog
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    name: Create or verify the OrgaRank production catalog
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.confirmation == 'CREATE ORGARANK PADDLE CATALOG'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.13.0"
+
+      - name: Provision catalog with idempotent safeguards
+        env:
+          PADDLE_API_KEY: ${{ secrets.PADDLE_API_KEY }}
+          PADDLE_CATALOG_CONFIRMATION: ${{ inputs.confirmation }}
+        run: node scripts/paddle/provision-catalog.mjs
