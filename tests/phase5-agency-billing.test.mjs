@@ -306,7 +306,8 @@ test("billing API verifies Paddle signatures and grants plans only from mapped s
   const validSig = await signPaddlePayload(sample, secret, nowSec);
   assert.equal(await verifyPaddleWebhookSignature(sample, validSig, secret, nowSec), true);
   assert.equal(await verifyPaddleWebhookSignature(`${sample} `, validSig, secret, nowSec), false);
-  assert.equal(await verifyPaddleWebhookSignature(sample, validSig, secret, nowSec + 400), false);
+  assert.equal(await verifyPaddleWebhookSignature(sample, validSig, secret, nowSec + 5), true);
+  assert.equal(await verifyPaddleWebhookSignature(sample, validSig, secret, nowSec + 6), false);
 
   const db = createTestDb();
   const origin = "https://orgarank.test";
@@ -380,6 +381,17 @@ test("billing API verifies Paddle signatures and grants plans only from mapped s
       current_billing_period: { ends_at: "2027-01-24T00:00:00Z" },
     },
   };
+  const createdBody = JSON.stringify({ ...activatedEvent, event_id: "evt_paddle_created_000", event_type: "subscription.created", occurred_at: new Date(Date.now() - 1000).toISOString() });
+  const createdSig = await signPaddlePayload(createdBody, secret);
+  const created = await handleBillingRequest(new Request(`${origin}/api/billing/webhook`, {
+    method: "POST",
+    headers: { "Paddle-Signature": createdSig, "Content-Type": "application/json" },
+    body: createdBody,
+  }), webhookEnv);
+  assert.equal(created.status, 200);
+  assert.equal(db.sqlite.prepare("SELECT plan FROM users WHERE id = 'usr_bill'").get().plan, "developer");
+  assert.equal(db.sqlite.prepare("SELECT status FROM paddle_subscriptions WHERE subscription_id = 'sub_paddle_test_001'").get().status, "active");
+
   const eventBody = JSON.stringify(activatedEvent);
   const sig = await signPaddlePayload(eventBody, secret);
   const wh1 = await handleBillingRequest(new Request(`${origin}/api/billing/webhook`, {
