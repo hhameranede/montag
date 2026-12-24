@@ -336,8 +336,10 @@ test("billing API verifies Paddle signatures and grants plans only from mapped s
   const webhookEnv = {
     DB: db.DB,
     PADDLE_WEBHOOK_SECRET: secret,
-    PADDLE_PRICE_DEVELOPER: "pri_developer_test",
-    PADDLE_PRICE_PRO: "pri_pro_test",
+    PADDLE_PRICE_DEVELOPER_MONTHLY: "pri_developer_monthly_test",
+    PADDLE_PRICE_DEVELOPER_ANNUAL: "pri_developer_annual_test",
+    PADDLE_PRICE_PRO_MONTHLY: "pri_pro_monthly_test",
+    PADDLE_PRICE_PRO_ANNUAL: "pri_pro_annual_test",
   };
   const occurredAt = new Date().toISOString();
   const activatedEvent = {
@@ -349,7 +351,7 @@ test("billing API verifies Paddle signatures and grants plans only from mapped s
       status: "active",
       customer_id: "ctm_paddle_test_001",
       custom_data: { orgarank_user_id: "usr_bill", orgarank_plan: "pro" },
-      items: [{ price: { id: "pri_developer_test" } }],
+      items: [{ price: { id: "pri_developer_annual_test" } }],
       current_billing_period: { ends_at: "2027-01-24T00:00:00Z" },
     },
   };
@@ -376,7 +378,7 @@ test("billing API verifies Paddle signatures and grants plans only from mapped s
     event_id: "evt_paddle_canceled_002",
     event_type: "subscription.canceled",
     occurred_at: new Date(Date.now() + 1000).toISOString(),
-    data: { id: "sub_paddle_test_001", status: "canceled", items: [{ price: { id: "pri_developer_test" } }] },
+    data: { id: "sub_paddle_test_001", status: "canceled", items: [{ price: { id: "pri_developer_annual_test" } }] },
   });
   const canceledSig = await signPaddlePayload(canceledBody, secret);
   const canceled = await handleBillingRequest(new Request(`${origin}/api/billing/webhook`, {
