@@ -276,9 +276,9 @@ const DEFAULT_PLAN: PlanEntitlements = {
   features: { seoOpportunities: true, keywordCannibalization: false, contentDecay: false, queryDecay: false, csvExport: false, urlInspection: false, bulkUrlInspection: false, searchIntent: false, countryDeviceBreakdown: false, technicalSeoAudit: false },
 };
 const PLAN_CARDS = [
-  { key: "free", name: "Free", range: "28 days", rows: "25 queries · 100 pages", reports: "30 report refreshes / month", features: "SEO opportunities and core Search Console + GA4 overview" },
-  { key: "developer", name: "Developer", range: "90 days", rows: "1,000 query and page rows", reports: "300 reports · 25 URL inspections · 5 technical audits / month", features: "Cannibalization, content/query decline, sitemap health audit and CSV exports" },
-  { key: "pro", name: "Pro", range: "16 months", rows: "Up to 25,000 rows", reports: "2,000 reports · 500 URL inspections · 30 technical audits / month", features: "Everything in Developer plus 20-URL audits, bulk URL Inspection, Search Intent and country/device analysis" },
+  { key: "free", name: "Free", range: "28 days", monthlyPrice: "$0", annualPrice: "$0", annualEquivalent: "$0", rows: "25 queries · 100 pages", reports: "30 report refreshes / month", features: "SEO opportunities and core Search Console + GA4 overview" },
+  { key: "developer", name: "Developer", range: "90 days", monthlyPrice: "$9.99", annualPrice: "$99", annualEquivalent: "$8.25", rows: "1,000 query and page rows", reports: "300 reports · 25 URL inspections · 5 technical audits / month", features: "Cannibalization, content/query decline, sitemap health audit and CSV exports" },
+  { key: "pro", name: "Pro", range: "16 months", monthlyPrice: "$19.99", annualPrice: "$199", annualEquivalent: "$16.58", rows: "Up to 25,000 rows", reports: "2,000 reports · 500 URL inspections · 30 technical audits / month", features: "Everything in Developer plus 20-URL audits, bulk URL Inspection, Search Intent and country/device analysis" },
 ] as const;
 
 const WORKSPACE_NAV_GROUPS: Array<{
@@ -400,9 +400,10 @@ export default function AuthPage() {
   const [billingStatus, setBillingStatus] = useState<{
     configured: boolean;
     activePlan: string;
-    availablePlans: { developer: boolean; pro: boolean };
+    availablePlans: { developer: boolean; pro: boolean; billingPeriods?: { monthly: boolean; annual: boolean } };
   } | null>(null);
   const [billingNotice, setBillingNotice] = useState("");
+  const [billingPeriod, setBillingPeriod] = useState<"monthly" | "annual">("monthly");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const params = new URLSearchParams(window.location.search);
@@ -1011,18 +1012,18 @@ export default function AuthPage() {
     }
   }
 
-  async function startCheckout(plan: "developer" | "pro") {
+  async function startCheckout(plan: "developer" | "pro", period: "monthly" | "annual" = billingPeriod) {
     setBillingNotice("");
     try {
       const response = await fetch("/api/billing/checkout-session", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({ plan, billingPeriod: period }),
       });
       const value = await response.json() as { url?: string; error?: string; message?: string };
       if (!response.ok || !value.url) {
-        setBillingNotice(value.message || (value.error === "billing_not_configured" ? "Stripe billing is not configured on this server yet." : "Could not start checkout."));
+        setBillingNotice(value.message || (value.error === "billing_not_configured" ? "Paddle billing is not configured on this server yet." : "Could not start checkout."));
         return;
       }
       window.location.assign(value.url);
@@ -2409,6 +2410,10 @@ export default function AuthPage() {
                       <span>{activePlan.limits.sitemapAuditsPerMonth === 0 ? "Developer plan required" : `${planUsage?.usage.sitemapAudits.remaining ?? activePlan.limits.sitemapAuditsPerMonth} remaining`}</span>
                     </div>
                   </div>
+                  <div className="plan-upgrade-actions" style={{ marginBottom: 16, gap: 8 }}>
+                    <button type="button" className={billingPeriod === "monthly" ? "auth-primary" : "auth-secondary"} aria-pressed={billingPeriod === "monthly"} onClick={() => setBillingPeriod("monthly")}>Monthly</button>
+                    <button type="button" className={billingPeriod === "annual" ? "auth-primary" : "auth-secondary"} aria-pressed={billingPeriod === "annual"} onClick={() => setBillingPeriod("annual")}>Annual · Save 17%</button>
+                  </div>
                   <div className="plan-comparison-grid">
                     {PLAN_CARDS.map((tier) => (
                       <article className={`plan-tier-card ${activePlan.key === tier.key ? "is-current" : ""}`} key={tier.key}>
@@ -2416,7 +2421,9 @@ export default function AuthPage() {
                           <b>{tier.name}</b>
                           {activePlan.key === tier.key && <span>Active</span>}
                         </div>
-                        <strong>{tier.range}</strong>
+                        <strong>{tier.monthlyPrice && (billingPeriod === "annual" ? tier.annualPrice : tier.monthlyPrice)}{tier.key === "free" ? "" : billingPeriod === "annual" ? " / year" : " / month"}</strong>
+                        {tier.key !== "free" && billingPeriod === "annual" && <small>{tier.annualEquivalent} / month, billed annually</small>}
+                        <small>{tier.range}</small>
                         <small>{tier.rows}</small>
                         <small>{tier.reports}</small>
                         <p>{tier.features}</p>
@@ -2425,7 +2432,7 @@ export default function AuthPage() {
                             <button
                               type="button"
                               className="auth-secondary"
-                              onClick={() => startCheckout(tier.key)}
+                              onClick={() => startCheckout(tier.key, billingPeriod)}
                             >
                               <span>{billingStatus?.configured ? `Upgrade to ${tier.name}` : `Checkout (${tier.name})`}</span>
                             </button>
@@ -2442,8 +2449,8 @@ export default function AuthPage() {
                   )}
                   <small className="plan-provisioning-note">
                     {billingStatus?.configured
-                      ? "Subscriptions are processed securely via Stripe Checkout and activated automatically upon verified webhook confirmation."
-                      : "Stripe billing keys are not configured on this environment yet. Add STRIPE_SECRET_KEY, price IDs, and STRIPE_WEBHOOK_SECRET in your server environment to enable live upgrades."}
+                      ? "Subscriptions are processed securely via Paddle Checkout and activated automatically after verified webhook confirmation."
+                      : "Paddle billing is not configured on this environment yet. Configure the four monthly/annual Paddle price IDs, PADDLE_API_KEY, and PADDLE_WEBHOOK_SECRET to enable upgrades."}
                   </small>
                 </section>
 

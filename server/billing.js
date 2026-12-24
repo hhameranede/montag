@@ -1,18 +1,13 @@
 const SESSION_COOKIE = "__Host-orgarank_session";
 const ALLOWED_PLANS = new Set(["developer", "pro"]);
 const encoder = new TextEncoder();
+const PADDLE_PRODUCTION_API = "https://api.paddle.com";
+const PADDLE_SANDBOX_API = "https://sandbox-api.paddle.com";
+const SUBSCRIPTION_EVENTS = new Set(["subscription.created", "subscription.activated", "subscription.updated", "subscription.canceled", "subscription.paused", "subscription.past_due", "subscription.resumed", "subscription.trialing"]);
 
 function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 }
-
 function parseCookie(header = "", name) {
   for (const part of header.split(";")) {
     const separator = part.indexOf("=");
@@ -22,88 +17,86 @@ function parseCookie(header = "", name) {
   }
   return null;
 }
-
 function sameOrigin(request) {
   const origin = request.headers.get("Origin");
   if (!origin) return false;
   try { return new URL(origin).origin === new URL(request.url).origin; } catch { return false; }
 }
-
 async function authenticateUser(request, env) {
   if (!env.DB) return { error: json({ error: "service_unavailable" }, 503) };
   const token = parseCookie(request.headers.get("Cookie") || "", SESSION_COOKIE);
   if (!token) return { error: json({ error: "unauthorized" }, 401) };
-
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(token));
   const tokenHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-
-  const session = await env.DB.prepare(
-    `SELECT u.id AS user_id, u.email, u.plan
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?
-      LIMIT 1`,
-  ).bind(tokenHash, Date.now()).first();
-
+  const session = await env.DB.prepare(`SELECT u.id AS user_id, u.email, u.plan FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? LIMIT 1`).bind(tokenHash, Date.now()).first();
   if (!session) return { error: json({ error: "unauthorized" }, 401) };
   return { userId: session.user_id, email: session.email, plan: session.plan || "free" };
 }
-
-function timingSafeEqualHex(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+function timingSafeEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
   let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
+  for (let i = 0; i < left.length; i += 1) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
   return diff === 0;
 }
-
-export async function verifyStripeWebhookSignature(payload, sigHeader, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
-  if (!payload || !sigHeader || !secret) return false;
-  const parts = Object.fromEntries(
-    sigHeader.split(",").map((segment) => {
-      const idx = segment.indexOf("=");
-      return idx > 0 ? [segment.slice(0, idx).trim(), segment.slice(idx + 1).trim()] : ["", ""];
-    }),
-  );
-  const timestamp = Number(parts.t);
-  const signature = parts.v1;
-  if (!Number.isFinite(timestamp) || !signature) return false;
-  if (Math.abs(nowSeconds - timestamp) > 300) return false;
-
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signed = await crypto.subtle.sign("HMAC", key, encoder.encode(`${timestamp}.${payload}`));
+export async function verifyPaddleWebhookSignature(payload, signatureHeader, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
+  if (typeof payload !== "string" || !signatureHeader || !secret) return false;
+  const parts = Object.fromEntries(signatureHeader.split(/[;,]/).map((segment) => {
+    const index = segment.indexOf("=");
+    return index > 0 ? [segment.slice(0, index).trim(), segment.slice(index + 1).trim()] : ["", ""];
+  }));
+  const timestamp = Number(parts.ts);
+  const signatures = String(parts.h1 || "").split(" ").filter(Boolean);
+  if (!Number.isInteger(timestamp) || !signatures.length || Math.abs(nowSeconds - timestamp) > 5) return false;
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signed = await crypto.subtle.sign("HMAC", key, encoder.encode(`${timestamp}:${payload}`));
   const expected = Array.from(new Uint8Array(signed), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return timingSafeEqualHex(expected, signature);
+  return signatures.some((signature) => timingSafeEqual(expected, signature));
+}
+function paddleApiBase(env) {
+  const configured = String(env.PADDLE_API_BASE_URL || PADDLE_PRODUCTION_API).replace(/\/$/, "");
+  return configured === PADDLE_PRODUCTION_API || configured === PADDLE_SANDBOX_API ? configured : null;
+}
+function priceIdFromSubscription(subscription) {
+  const item = Array.isArray(subscription?.items) ? subscription.items[0] : null;
+  return item?.price?.id || item?.price_id || null;
+}
+function planForPrice(priceId, env) {
+  if (!priceId) return null;
+  if ([env.PADDLE_PRICE_DEVELOPER_MONTHLY, env.PADDLE_PRICE_DEVELOPER_ANNUAL].includes(priceId)) return "developer";
+  if ([env.PADDLE_PRICE_PRO_MONTHLY, env.PADDLE_PRICE_PRO_ANNUAL].includes(priceId)) return "pro";
+  return null;
+}
+function subscriptionStatusForEvent(eventType, subscription) {
+  if (eventType === "subscription.canceled") return "canceled";
+  if (eventType === "subscription.paused") return "paused";
+  if (eventType === "subscription.past_due") return "past_due";
+  return String(subscription?.status || "");
 }
 
 export async function handleBillingRequest(request, env) {
-  const url = new URL(request.url);
-  const path = url.pathname;
-
-  if (path !== "/api/billing/status" && path !== "/api/billing/checkout-session" && path !== "/api/billing/webhook") {
-    return null;
-  }
-
-  const configured = Boolean(env.STRIPE_SECRET_KEY && (env.STRIPE_PRICE_DEVELOPER || env.STRIPE_PRICE_PRO));
+  const path = new URL(request.url).pathname;
+  if (!["/api/billing/status", "/api/billing/checkout-session", "/api/billing/webhook"].includes(path)) return null;
+  const apiBase = paddleApiBase(env);
+  const developerConfigured = Boolean(env.PADDLE_API_KEY && env.PADDLE_PRICE_DEVELOPER_MONTHLY && env.PADDLE_PRICE_DEVELOPER_ANNUAL && apiBase);
+  const proConfigured = Boolean(env.PADDLE_API_KEY && env.PADDLE_PRICE_PRO_MONTHLY && env.PADDLE_PRICE_PRO_ANNUAL && apiBase);
+  const configured = developerConfigured && proConfigured && Boolean(env.PADDLE_WEBHOOK_SECRET);
 
   if (path === "/api/billing/status") {
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
     const auth = await authenticateUser(request, env);
     if (auth.error) return auth.error;
+    const subscription = await env.DB.prepare(`SELECT subscription_id, plan, status, current_billing_period_ends_at FROM paddle_subscriptions WHERE user_id = ? AND status IN ('active', 'trialing', 'past_due', 'paused') ORDER BY updated_at DESC LIMIT 1`).bind(auth.userId).first();
     return json({
-      configured,
-      activePlan: auth.plan,
+      provider: "paddle", configured, activePlan: auth.plan,
       availablePlans: {
-        developer: Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_DEVELOPER),
-        pro: Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_PRO),
+        developer: developerConfigured,
+        pro: proConfigured,
+        billingPeriods: {
+          monthly: Boolean(env.PADDLE_PRICE_DEVELOPER_MONTHLY && env.PADDLE_PRICE_PRO_MONTHLY),
+          annual: Boolean(env.PADDLE_PRICE_DEVELOPER_ANNUAL && env.PADDLE_PRICE_PRO_ANNUAL),
+        },
       },
+      subscription: subscription ? { id: subscription.subscription_id, plan: subscription.plan, status: subscription.status, currentPeriodEndsAt: subscription.current_billing_period_ends_at } : null,
     });
   }
 
@@ -112,99 +105,84 @@ export async function handleBillingRequest(request, env) {
     if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
     const auth = await authenticateUser(request, env);
     if (auth.error) return auth.error;
-
+    if (!env.PADDLE_API_KEY || !apiBase || !env.PADDLE_WEBHOOK_SECRET) return json({ error: "billing_not_configured", message: "Paddle checkout is unavailable until API credentials, prices, and the verified webhook destination are configured." }, 503);
+    const rawBody = await request.text();
+    if (rawBody.length > 4096) return json({ error: "request_too_large" }, 413);
     let body;
-    try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+    try { body = JSON.parse(rawBody); } catch { return json({ error: "invalid_json" }, 400); }
     const planKey = String(body?.plan || "").toLowerCase();
     if (!ALLOWED_PLANS.has(planKey)) return json({ error: "invalid_plan" }, 400);
+    const billingPeriod = body?.billingPeriod === undefined ? "monthly" : String(body.billingPeriod).toLowerCase();
+    if (!["monthly", "annual"].includes(billingPeriod)) return json({ error: "invalid_billing_period" }, 400);
+    const priceId = planKey === "pro"
+      ? (billingPeriod === "annual" ? env.PADDLE_PRICE_PRO_ANNUAL : env.PADDLE_PRICE_PRO_MONTHLY)
+      : (billingPeriod === "annual" ? env.PADDLE_PRICE_DEVELOPER_ANNUAL : env.PADDLE_PRICE_DEVELOPER_MONTHLY);
+    if (!priceId) return json({ error: "billing_not_configured", message: "The selected Paddle plan has no active price configured yet." }, 503);
+    const existing = await env.DB.prepare(`SELECT subscription_id FROM paddle_subscriptions WHERE user_id = ? AND status IN ('active', 'trialing', 'past_due', 'paused') ORDER BY updated_at DESC LIMIT 1`).bind(auth.userId).first();
+    if (existing) return json({ error: "subscription_already_exists", message: "An existing subscription is linked to this account. Manage or cancel it before starting another checkout." }, 409);
 
-    const priceId = planKey === "pro" ? env.STRIPE_PRICE_PRO : env.STRIPE_PRICE_DEVELOPER;
-    if (!env.STRIPE_SECRET_KEY || !priceId) {
-      return json({
-        error: "billing_not_configured",
-        message: "Stripe server credentials and price IDs are not configured in this environment yet.",
-      }, 503);
-    }
-
-    const params = new URLSearchParams({
-      mode: "subscription",
-      "line_items[0][price]": priceId,
-      "line_items[0][quantity]": "1",
-      client_reference_id: auth.userId,
-      customer_email: auth.email,
-      success_url: `${url.origin}/app?billing=success`,
-      cancel_url: `${url.origin}/app?billing=cancelled`,
-      "metadata[plan]": planKey,
-      "metadata[user_id]": auth.userId,
-    });
-
-    const stripeRes = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+    const paddleResponse = await fetch(`${apiBase}/transactions`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: params,
-      signal: AbortSignal.timeout(8000),
+      headers: { Authorization: `Bearer ${env.PADDLE_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ items: [{ price_id: priceId, quantity: 1 }], collection_mode: "automatic", custom_data: { orgarank_user_id: auth.userId, orgarank_plan: planKey, orgarank_billing_period: billingPeriod } }),
+      signal: AbortSignal.timeout(10000),
     });
-
-    if (!stripeRes.ok) {
-      return json({ error: "stripe_session_failed" }, 502);
-    }
-    const session = await stripeRes.json();
-    if (!session?.url) return json({ error: "stripe_session_failed" }, 502);
-    return json({ url: session.url, id: session.id });
+    if (!paddleResponse.ok) return json({ error: "paddle_transaction_failed" }, 502);
+    const result = await paddleResponse.json();
+    const transaction = result?.data;
+    const checkoutUrl = transaction?.checkout?.url;
+    if (!transaction?.id || typeof checkoutUrl !== "string" || !checkoutUrl.startsWith("https://")) return json({ error: "paddle_checkout_unavailable" }, 502);
+    return json({ url: checkoutUrl, transactionId: transaction.id });
   }
 
-  // Stripe Webhook Handler (server-side signature verification + idempotent plan update)
-  if (path === "/api/billing/webhook") {
-    if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-    if (!env.DB || !env.STRIPE_WEBHOOK_SECRET) {
-      return json({ error: "webhook_not_configured" }, 503);
-    }
-    const rawBody = await request.text();
-    const sigHeader = request.headers.get("Stripe-Signature") || "";
-    const valid = await verifyStripeWebhookSignature(rawBody, sigHeader, env.STRIPE_WEBHOOK_SECRET);
-    if (!valid) return json({ error: "invalid_signature" }, 400);
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!env.DB || !env.PADDLE_WEBHOOK_SECRET) return json({ error: "webhook_not_configured" }, 503);
+  const rawBody = await request.text();
+  if (rawBody.length > 256 * 1024) return json({ error: "request_too_large" }, 413);
+  if (!await verifyPaddleWebhookSignature(rawBody, request.headers.get("Paddle-Signature") || "", env.PADDLE_WEBHOOK_SECRET)) return json({ error: "invalid_signature" }, 400);
+  let event;
+  try { event = JSON.parse(rawBody); } catch { return json({ error: "invalid_json" }, 400); }
+  const eventId = String(event?.event_id || "");
+  const eventType = String(event?.event_type || "");
+  const occurredAt = String(event?.occurred_at || new Date().toISOString());
+  if (!eventId || !eventType || !Number.isFinite(Date.parse(occurredAt))) return json({ error: "invalid_event" }, 400);
+  const duplicate = await env.DB.prepare("SELECT event_id FROM billing_events WHERE event_id = ? LIMIT 1").bind(eventId).first();
+  if (duplicate) return json({ received: true, duplicate: true });
 
-    let event;
-    try { event = JSON.parse(rawBody); } catch { return json({ error: "invalid_json" }, 400); }
-    const eventId = String(event?.id || "");
-    const eventType = String(event?.type || "");
-    if (!eventId || !eventType) return json({ error: "invalid_event" }, 400);
-
-    const existing = await env.DB.prepare("SELECT id FROM billing_events WHERE event_id = ? LIMIT 1").bind(eventId).first();
-    if (existing) return json({ received: true, duplicate: true });
-
-    const obj = event?.data?.object || {};
-    let updatedUserId = null;
-    let updatedPlan = null;
-
-    if (eventType === "checkout.session.completed") {
-      const targetUserId = String(obj.metadata?.user_id || obj.client_reference_id || "");
-      const targetPlan = String(obj.metadata?.plan || "");
-      if (targetUserId && ALLOWED_PLANS.has(targetPlan)) {
-        await env.DB.prepare("UPDATE users SET plan = ?, updated_at = ? WHERE id = ?")
-          .bind(targetPlan, new Date().toISOString(), targetUserId).run();
-        updatedUserId = targetUserId;
-        updatedPlan = targetPlan;
-      }
-    } else if (eventType === "customer.subscription.deleted") {
-      const targetUserId = String(obj.metadata?.user_id || "");
-      if (targetUserId) {
-        await env.DB.prepare("UPDATE users SET plan = 'free', updated_at = ? WHERE id = ?")
-          .bind(new Date().toISOString(), targetUserId).run();
-        updatedUserId = targetUserId;
-        updatedPlan = "free";
-      }
-    }
-
-    await env.DB.prepare(
-      "INSERT INTO billing_events (id, event_id, event_type, user_id, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-    ).bind(`bev_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`, eventId, eventType, updatedUserId, updatedPlan, new Date().toISOString()).run();
-
-    return json({ received: true });
+  let updatedUserId = null;
+  let updatedPlan = null;
+  if (SUBSCRIPTION_EVENTS.has(eventType)) {
+    const subscription = event?.data || {};
+    const subscriptionId = String(subscription.id || "");
+    if (!subscriptionId) return json({ error: "invalid_subscription_event" }, 400);
+    const previous = await env.DB.prepare("SELECT user_id, plan, price_id, customer_id, status FROM paddle_subscriptions WHERE subscription_id = ? LIMIT 1").bind(subscriptionId).first();
+    const customData = subscription.custom_data || {};
+    const userId = String(customData.orgarank_user_id || previous?.user_id || "");
+    const priceId = priceIdFromSubscription(subscription) || previous?.price_id || "";
+    const mappedPlan = priceId ? planForPrice(priceId, env) : previous?.plan || null;
+    if (!userId || !mappedPlan || !ALLOWED_PLANS.has(mappedPlan)) return json({ error: "subscription_mapping_unavailable" }, 503);
+    const status = subscriptionStatusForEvent(eventType, subscription);
+    // A past_due event keeps an already-entitled subscription in its grace period,
+    // but must never grant paid access when it is the first event we have seen.
+    const hasExistingGraceEntitlement = status === "past_due"
+      && previous
+      && previous.user_id === userId
+      && previous.plan === mappedPlan
+      && ["active", "trialing", "past_due"].includes(previous.status);
+    const entitledPlan = status === "active" || status === "trialing" || hasExistingGraceEntitlement ? mappedPlan : "free";
+    const now = new Date().toISOString();
+    const currentPeriodEndsAt = subscription?.current_billing_period?.ends_at || null;
+    await env.DB.prepare(`INSERT INTO paddle_subscriptions (subscription_id, user_id, customer_id, price_id, plan, status, current_billing_period_ends_at, last_event_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(subscription_id) DO UPDATE SET user_id=excluded.user_id, customer_id=excluded.customer_id, price_id=excluded.price_id, plan=excluded.plan, status=excluded.status, current_billing_period_ends_at=excluded.current_billing_period_ends_at, last_event_at=excluded.last_event_at, updated_at=excluded.updated_at
+      WHERE excluded.last_event_at >= paddle_subscriptions.last_event_at`).bind(subscriptionId, userId, subscription.customer_id || previous?.customer_id || null, priceId, mappedPlan, status, currentPeriodEndsAt, occurredAt, now, now).run();
+    await env.DB.prepare(`UPDATE users SET plan = ?, updated_at = ? WHERE id = ? AND EXISTS (
+      SELECT 1 FROM paddle_subscriptions WHERE subscription_id = ? AND user_id = ? AND last_event_at = ? AND status IN ('active', 'trialing', 'canceled', 'paused', 'past_due')
+    )`).bind(entitledPlan, now, userId, subscriptionId, userId, occurredAt).run();
+    updatedUserId = userId;
+    updatedPlan = entitledPlan;
   }
-
-  return null;
+  await env.DB.prepare("INSERT OR IGNORE INTO billing_events (id, event_id, event_type, user_id, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(`pbe_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`, eventId, eventType, updatedUserId, updatedPlan, occurredAt).run();
+  return json({ received: true });
 }

@@ -1,6 +1,18 @@
 # OrgaRank plan entitlements
 
-This document describes the server-enforced Free, Developer and Pro capability tiers. It is not a pricing or checkout specification. No payment provider or subscription checkout is enabled by this implementation.
+## Adopted commercial pricing — 24 December 2026
+
+| Plan | Monthly | Annual | Annual equivalent |
+|---|---:|---:|---:|
+| Free | $0 | $0 | $0 |
+| Developer | $9.99/month | $99/year | $8.25/month |
+| Pro | $19.99/month | $199/year | $16.58/month |
+
+These are the adopted public price points. They do not change the server-enforced capability limits below. Paddle catalog prices, annual/monthly price IDs, checkout availability, tax settings, webhook configuration, and production billing activation remain separate setup and verification steps; do not represent checkout as live until those are configured and tested.
+
+Required server configuration names: `PADDLE_API_KEY`, `PADDLE_PRICE_DEVELOPER_MONTHLY`, `PADDLE_PRICE_DEVELOPER_ANNUAL`, `PADDLE_PRICE_PRO_MONTHLY`, `PADDLE_PRICE_PRO_ANNUAL`, and `PADDLE_WEBHOOK_SECRET`. The price IDs must be four distinct recurring Paddle prices tied to the OrgaRank product.
+
+This document describes the server-enforced Free, Developer and Pro capability tiers and adopted commercial pricing. The isolated Paddle integration implements monthly and annual checkout paths, but checkout remains unavailable until the Paddle catalog, all four price IDs, API credentials, webhook destination/secret, and production verification are completed.
 
 ## Plan matrix
 

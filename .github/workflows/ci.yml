@@ -51,7 +51,7 @@ jobs:
           db.execute("PRAGMA foreign_keys = ON")
           for migration in sorted(Path("migrations").glob("*.sql")):
               db.executescript(migration.read_text())
-          expected = {"users", "workspaces", "workspace_memberships", "sessions", "oauth_login_states", "google_oauth_connections", "google_properties", "free_grant_claims", "plan_usage", "oauth_start_rate_limits"}
+          expected = {"users", "workspaces", "workspace_memberships", "sessions", "oauth_login_states", "google_oauth_connections", "google_properties", "free_grant_claims", "plan_usage", "oauth_start_rate_limits", "paddle_subscriptions"}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
           assert expected.issubset(actual), f"Missing tables: {expected - actual}"
           user_columns = {row[1]: row for row in db.execute("PRAGMA table_info(users)")}
