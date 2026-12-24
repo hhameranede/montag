@@ -764,6 +764,7 @@ function App() {
               <a href="/login">Sign in with Google</a>
               <a href="/privacy.html">Privacy Policy</a>
               <a href="/terms.html">Terms of Service</a>
+              <a href="/refund-policy.html">Refund &amp; Cancellation Policy</a>
               <a href="https://orgarank.tech">orgarank.tech</a>
             </div>
           </div>
