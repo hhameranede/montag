@@ -147,7 +147,7 @@ export async function handleBillingRequest(request, env) {
     const customData = subscription.custom_data || {};
     const userId = String(customData.orgarank_user_id || previous?.user_id || "");
     const priceId = priceIdFromSubscription(subscription) || previous?.price_id || "";
-    const mappedPlan = planForPrice(priceId, env) || previous?.plan || null;
+    const mappedPlan = priceId ? planForPrice(priceId, env) : previous?.plan || null;
     if (!userId || !mappedPlan || !ALLOWED_PLANS.has(mappedPlan)) return json({ error: "subscription_mapping_unavailable" }, 503);
     const status = subscriptionStatusForEvent(eventType, subscription);
     const entitledPlan = status === "active" || status === "trialing" ? mappedPlan : "free";
