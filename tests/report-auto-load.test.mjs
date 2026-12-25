@@ -31,8 +31,9 @@ test("selected properties must belong to the connected account inventory", () =>
 });
 
 test("report request key changes when a source or reporting range changes", () => {
-  const base = { site: site.external_id, property: analytics.propertyId, startDate: "2026-11-27", endDate: "2026-12-24" };
+  const base = { userId: "user-1", site: site.external_id, property: analytics.propertyId, startDate: "2026-11-27", endDate: "2026-12-24" };
   assert.equal(createGoogleReportRequestKey(base), createGoogleReportRequestKey({ ...base }));
+  assert.notEqual(createGoogleReportRequestKey(base), createGoogleReportRequestKey({ ...base, userId: "user-2" }));
   assert.notEqual(createGoogleReportRequestKey(base), createGoogleReportRequestKey({ ...base, property: "999" }));
   assert.notEqual(createGoogleReportRequestKey(base), createGoogleReportRequestKey({ ...base, endDate: "2026-12-25" }));
 });
