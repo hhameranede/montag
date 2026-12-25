@@ -10406,3 +10406,14 @@ html[data-theme="dark"] .ent-studio .sev-chip.is-high { background: rgba(240, 10
 
 
 
+
+
+@media (max-width: 720px) {
+  .annotation-target-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .annotation-target-delta {
+    display: grid;
+    gap: 5px;
+  }
+}
