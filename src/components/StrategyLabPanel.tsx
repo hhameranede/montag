@@ -431,7 +431,7 @@ export function StrategyLabPanel({
           <span className="plan-eyebrow">Phase 6 suite</span>
           <h2>Strategy Lab &amp; Operations</h2>
           <p className="muted-copy">
-            Quick-win prioritization, snippet audits, CSV import, multi-sheet Excel exports, Core Web Vitals, tasks, and Paddle billing.
+            Quick-win prioritization, snippet audits, CSV import, multi-sheet Excel exports, Core Web Vitals, workspace tasks, and scheduled reports.
           </p>
         </div>
         <div className="lab-header-actions">
@@ -458,7 +458,7 @@ export function StrategyLabPanel({
           { id: "csv", label: "CSV Importer" },
           { id: "speed", label: "Speed & Links" },
           { id: "tasks", label: "Tasks & Comments" },
-          { id: "ops", label: "Views, Schedules & Billing" },
+          { id: "ops", label: "Workspace operations" },
           { id: "mcp", label: "MCP / AI Control" },
           { id: "devhub", label: "API & MCP Hub" },
         ].map((item) => (
@@ -831,28 +831,20 @@ export function StrategyLabPanel({
           <div className="p6-chart-card">
             <div className="p6-chart-head">
               <div>
-                <span className="plan-eyebrow">Paddle Billing v1</span>
-                <h4>Subscription checkout</h4>
+                <span className="plan-eyebrow">Plans &amp; billing</span>
+                <h4>Choose your plan</h4>
               </div>
               <CreditCardIcon />
             </div>
             <p className="muted-copy">
-              Active plan: <strong>{paddleStatus?.activePlan || "free"}</strong> · Environment: <code>{paddleStatus?.environment || "sandbox"}</code>
+              Current plan: <strong>{paddleStatus?.activePlan || "free"}</strong>. Choose a paid plan for higher reporting limits and advanced diagnostics.
             </p>
-            <div className="paddle-status-line">
-              <span className={`status-pill ${paddleStatus?.configured ? "is-ok" : "is-warn"}`}>
-                {paddleStatus?.configured ? "Paddle API configured" : "Awaiting server Paddle keys"}
-              </span>
-              <span className={`status-pill ${paddleStatus?.webhookConfigured ? "is-ok" : "is-warn"}`}>
-                {paddleStatus?.webhookConfigured ? "Webhook HMAC active" : "Webhook secret unset"}
-              </span>
-            </div>
             <div className="paddle-btn-row">
               <button type="button" className="button button-light button-sm" onClick={() => void startPaddleCheckout("developer")}>
-                Upgrade Developer
+                Choose Developer
               </button>
               <button type="button" className="button button-dark button-sm" onClick={() => void startPaddleCheckout("pro")}>
-                Upgrade Pro
+                Choose Pro
               </button>
             </div>
           </div>
