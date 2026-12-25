@@ -99,6 +99,7 @@ import {
 } from "./Phase6Visuals";
 import { StrategyLabPanel } from "./StrategyLabPanel";
 import { TRANSLATIONS } from "../lib/i18n";
+import { getGoogleSetupState } from "../lib/google-setup-state.js";
 import { clearPlanIntent, normalizePlanIntent, rememberPlanIntentFromSearch } from "../lib/plan-intent.js";
 import {
   buildPrioritizedActionPlan,
@@ -1587,6 +1588,9 @@ export default function AuthPage() {
   ];
 
   const isDataSection = activeSection !== "account" && activeSection !== "annotations" && activeSection !== "reports" && activeSection !== "alerts" && activeSection !== "watchlist" && activeSection !== "clusters" && activeSection !== "agency" && activeSection !== "lab";
+  const googleSetupState = getGoogleSetupState(googleStatus);
+  const canLoadReport = googleSetupState === "ready" && Boolean(selectedSite && selectedAnalytics);
+  const reportQuotaExhausted = planUsage?.usage.reports.remaining === 0;
 
   /* Authenticated Full SaaS App Shell */
   if (!loading && auth?.authenticated) {
@@ -1877,9 +1881,9 @@ export default function AuthPage() {
                     </select>
                     <ChevronDownIcon className="select-chevron" />
                   </div>
-                  <button className="button button-dark context-strip-load" type="button" onClick={loadReport} disabled={loadingReport || !selectedSite || !selectedAnalytics}>
+                  <button className="button button-dark context-strip-load" type="button" onClick={loadReport} disabled={loadingReport || !canLoadReport || reportQuotaExhausted}>
                     <BarChartIcon />
-                    <span>{loadingReport ? "Loading…" : "Load report"}</span>
+                    <span>{loadingReport ? "Loading…" : report ? "Refresh report" : "Generate report"}</span>
                   </button>
                   <div className="context-strip-icons">
                     <button type="button" className="context-icon-btn" onClick={discoverProperties} disabled={discovering} title="Refresh Google properties" aria-label="Refresh properties">
@@ -1900,21 +1904,68 @@ export default function AuthPage() {
             {/* Loading skeleton while fetching live report */}
             {isDataSection && loadingReport && <WorkspaceReportSkeleton />}
 
-            {/* Empty prompt when connected but no report loaded */}
+            {/* First-session guidance when Google is connected but a report has not loaded */}
             {isDataSection && googleStatus?.connected && !report && !loadingReport && (
               <div className="app-empty-state">
                 <PulseIcon />
-                <b>Ready to load your search picture</b>
-                <p>Select a Search Console site, GA4 property, and reporting window in the bar above, then click Load report.</p>
-                <button
-                  type="button"
-                  className="button button-dark"
-                  disabled={!selectedSite || !selectedAnalytics}
-                  onClick={loadReport}
-                >
-                  <BarChartIcon />
-                  <span>Load live report</span>
-                </button>
+                {googleSetupState === "missing_both" ? (
+                  <>
+                    <b>Connect your Search Console site and GA4 property</b>
+                    <p>OrgaRank needs one property from each Google service to build the combined SEO report. Add or grant access to both, then refresh the property list.</p>
+                    <div className="app-setup-actions">
+                      <a className="auth-secondary" href="https://search.google.com/search-console/welcome" target="_blank" rel="noopener noreferrer">Open Search Console</a>
+                      <a className="auth-secondary" href="https://analytics.google.com/analytics/web/" target="_blank" rel="noopener noreferrer">Open Google Analytics</a>
+                    </div>
+                    <button type="button" className="button button-dark" onClick={discoverProperties} disabled={discovering}>
+                      <RefreshIcon className={discovering ? "spin-icon" : ""} />
+                      <span>{discovering ? "Refreshing…" : "Refresh Google properties"}</span>
+                    </button>
+                  </>
+                ) : googleSetupState === "missing_search_console" ? (
+                  <>
+                    <b>No Search Console site was found</b>
+                    <p>Add and verify your website in Search Console using the same Google account, grant access to the property, then refresh the list here.</p>
+                    <div className="app-setup-actions">
+                      <a className="auth-secondary" href="https://search.google.com/search-console/welcome" target="_blank" rel="noopener noreferrer">Open Search Console</a>
+                    </div>
+                    <button type="button" className="button button-dark" onClick={discoverProperties} disabled={discovering}>
+                      <RefreshIcon className={discovering ? "spin-icon" : ""} />
+                      <span>{discovering ? "Refreshing…" : "Refresh Google properties"}</span>
+                    </button>
+                  </>
+                ) : googleSetupState === "missing_analytics" ? (
+                  <>
+                    <b>No GA4 property was found</b>
+                    <p>Create or select a Google Analytics 4 property for this website, and make sure this Google account has Viewer access. Then refresh the property list. OrgaRank currently requires both sources for its combined report.</p>
+                    <div className="app-setup-actions">
+                      <a className="auth-secondary" href="https://analytics.google.com/analytics/web/" target="_blank" rel="noopener noreferrer">Open Google Analytics</a>
+                    </div>
+                    <button type="button" className="button button-dark" onClick={discoverProperties} disabled={discovering}>
+                      <RefreshIcon className={discovering ? "spin-icon" : ""} />
+                      <span>{discovering ? "Refreshing…" : "Refresh Google properties"}</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <b>Your Google data is ready</b>
+                    <p>Choose the Search Console site and GA4 property in the bar above, then generate your first live SEO report.</p>
+                    <p className="app-setup-note">
+                      {planUsage
+                        ? `${planUsage.usage.reports.remaining} of ${planUsage.usage.reports.limit} report refreshes remain this month. Generating a report uses one refresh.`
+                        : "Each generated report uses one monthly report refresh."}
+                    </p>
+                    <button
+                      type="button"
+                      className="button button-dark"
+                      disabled={!canLoadReport || reportQuotaExhausted}
+                      onClick={loadReport}
+                    >
+                      <BarChartIcon />
+                      <span>{reportQuotaExhausted ? "Monthly report limit reached" : "Generate first SEO report"}</span>
+                    </button>
+                  </>
+                )}
+                {googleStatus.error && <p className="integration-error" role="alert">{googleStatus.error}</p>}
               </div>
             )}
 
@@ -2546,7 +2597,33 @@ export default function AuthPage() {
                       </div>
                     </button>
                   );
-                }) : <p className="inline-loading">No qualifying opportunities were found for this date range.</p>}
+                }) : (
+                  <div className="app-empty-state app-no-opportunities">
+                    <PulseIcon />
+                    <b>No clear SEO opportunities in this reporting window</b>
+                    <p>Your data did not meet OrgaRank’s current review thresholds. This does not mean the site has no SEO issues. Try a longer period or inspect the query and page data directly.</p>
+                    <div className="app-setup-actions">
+                      <button
+                        type="button"
+                        className="auth-secondary"
+                        onClick={() => setActiveSection("queries")}
+                      >
+                        Review search queries
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-dark"
+                        onClick={() => {
+                          setReportWindow("90");
+                          setReport(null);
+                          setActiveSection("overview");
+                        }}
+                      >
+                        Explore 90 days
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
             )}
 
