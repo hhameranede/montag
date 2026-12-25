@@ -1,7 +1,7 @@
 import { parseBrandTerms } from "../src/lib/seo-intelligence.js";
 import { DEFAULT_ALERT_RULES, normalizeAlertRules } from "../src/lib/anomaly-health.js";
 import { sanitizeBranding } from "./agency-suite.js";
-import { validateSeoActionBaseline } from "../src/lib/seo-action-log.js";
+import { validateSeoActionAfterWindow, validateSeoActionBaseline } from "../src/lib/seo-action-log.js";
 
 const SESSION_COOKIE = "__Host-orgarank_session";
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -715,7 +715,7 @@ export async function handleWorkspaceToolsRequest(request, env) {
       }
 
       const annotation = await env.DB.prepare(
-        `SELECT id, change_date, target_kind, source_property
+`SELECT id, change_date, target_kind, source_property, baseline_json
            FROM seo_annotations
           WHERE id = ? AND workspace_id = ?
           LIMIT 1`,
@@ -727,17 +727,23 @@ export async function handleWorkspaceToolsRequest(request, env) {
       if (sourceProperty !== annotation.source_property) {
         return json({ error: "measurement_property_mismatch" }, 403);
       }
-      if (rangeStart <= annotation.change_date) {
-        return json({ error: "measurement_must_start_after_change" }, 400);
-      }
-
-      const startMs = Date.parse(`${rangeStart}T00:00:00Z`);
-      const endMs = Date.parse(`${rangeEnd}T00:00:00Z`);
-      const windowDays = Math.floor((endMs - startMs) / 86_400_000) + 1;
-      const today = new Date().toISOString().slice(0, 10);
-      const latestCompletedDay = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-      if (windowDays < 3 || rangeEnd > latestCompletedDay) {
-        return json({ error: "measurement_window_not_complete" }, 400);
+      const baseline = parseStoredJson(annotation.baseline_json, {});
+      const eligibility = validateSeoActionAfterWindow({
+        changeDate: annotation.change_date,
+        range: { startDate: rangeStart, endDate: rangeEnd },
+        baselineRange: { startDate: baseline.rangeStart, endDate: baseline.rangeEnd },
+        sourceProperty: annotation.source_property,
+        currentProperty: sourceProperty,
+      });
+      if (!eligibility.eligible) {
+        const code = eligibility.reason === "different_property"
+          ? "measurement_property_mismatch"
+          : eligibility.reason === "after_window_must_start_after_change"
+            ? "measurement_must_start_after_change"
+            : eligibility.reason === "measurement_window_length_mismatch"
+              ? "measurement_window_length_mismatch"
+              : "measurement_window_not_complete";
+        return json({ error: code }, code === "measurement_property_mismatch" ? 403 : 400);
       }
 
       const existing = await env.DB.prepare(
@@ -925,6 +931,23 @@ export async function handleWorkspaceToolsRequest(request, env) {
     if (!nextTitle) return json({ error: "title_required" }, 400);
     if (!nextTarget) return json({ error: "target_required" }, 400);
     if (!nextChangeDate) return json({ error: "invalid_change_date" }, 400);
+    if (existing.opportunity_id && nextTarget !== existing.target) {
+      return json({ error: "linked_opportunity_target_locked" }, 409);
+    }
+    if (existing.opportunity_id && nextChangeDate !== existing.change_date) {
+      const baseline = parseStoredJson(existing.baseline_json, {});
+      const baselineWindow = validateSeoActionBaseline({
+        changeDate: nextChangeDate,
+        range: { startDate: baseline.rangeStart, endDate: baseline.rangeEnd },
+      });
+      if (!baselineWindow.valid) return json({ error: "change_date_invalidates_baseline" }, 400);
+      const conflictingMeasurement = await env.DB.prepare(
+        `SELECT id FROM seo_annotation_measurements
+          WHERE annotation_id = ? AND range_start <= ?
+          LIMIT 1`,
+      ).bind(annotationId, nextChangeDate).first();
+      if (conflictingMeasurement) return json({ error: "change_date_invalidates_measurements" }, 409);
+    }
 
     const nowIso = new Date().toISOString();
     await env.DB.prepare(
