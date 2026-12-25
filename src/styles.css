@@ -5226,6 +5226,82 @@ select:focus-visible {
   line-height: 1.55;
 }
 
+.annotation-linked-baseline {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+}
+.annotation-linked-baseline b { color: var(--ink-deep); }
+.annotation-linked-baseline small { color: var(--muted-soft); }
+
+.annotation-target-impact {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.annotation-target-impact-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-deep);
+  font-size: 12px;
+}
+.annotation-target-impact-heading span,
+.annotation-measurement-history,
+.annotation-measurement-note,
+.annotation-measurement-disclaimer {
+  color: var(--muted-soft);
+  font-size: 11.5px;
+}
+.annotation-target-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.annotation-target-metrics > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+}
+.annotation-target-metrics small { color: var(--muted-soft); font-size: 10.5px; }
+.annotation-target-metrics b { color: var(--ink-deep); font-size: 13px; }
+.annotation-target-delta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.annotation-measurement-history {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-subtle);
+}
+.annotation-measure-btn { justify-self: start; min-height: 36px; }
+.annotation-measurement-note { margin: 0; }
+.annotation-measurement-disclaimer { line-height: 1.45; }
+.annotation-impact-heading {
+  color: var(--muted-soft);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
 .annotation-impact-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
