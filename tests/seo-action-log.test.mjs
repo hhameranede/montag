@@ -121,6 +121,7 @@ test("after measurement requires the same property and a complete post-change wi
   const base = {
     changeDate: "2026-12-25",
     range: { startDate: "2026-12-26", endDate: "2026-12-28" },
+    baselineRange: { startDate: "2026-12-20", endDate: "2026-12-22" },
     sourceProperty: "sc-domain:example.com",
     currentProperty: "sc-domain:example.com",
     now: new Date("2026-12-30T12:00:00Z"),
@@ -129,6 +130,7 @@ test("after measurement requires the same property and a complete post-change wi
   assert.equal(validateSeoActionAfterWindow({ ...base, currentProperty: "sc-domain:other.com" }).reason, "different_property");
   assert.equal(validateSeoActionAfterWindow({ ...base, range: { startDate: "2026-12-25", endDate: "2026-12-28" } }).reason, "after_window_must_start_after_change");
   assert.equal(validateSeoActionAfterWindow({ ...base, range: { startDate: "2026-12-27", endDate: "2026-12-28" } }).reason, "after_window_too_short");
+  assert.equal(validateSeoActionAfterWindow({ ...base, range: { startDate: "2026-12-27", endDate: "2026-12-29" } }).reason, "measurement_window_length_mismatch");
   assert.equal(validateSeoActionAfterWindow({ ...base, range: { startDate: "2026-12-26", endDate: "2026-12-30" } }).reason, "after_window_not_complete");
 });
 
