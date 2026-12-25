@@ -873,6 +873,7 @@ export default function AuthPage() {
     void loadReport();
   }, [
     auth?.authenticated,
+    auth?.user?.id,
     googleStatus,
     selectedSite,
     selectedAnalytics,
