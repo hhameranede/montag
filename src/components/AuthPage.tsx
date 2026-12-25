@@ -776,7 +776,7 @@ export default function AuthPage() {
 
   function invalidateReport() {
     reportRequestIdRef.current += 1;
-    invalidateReport();
+    setReport(null);
     setLoadedReportKey("");
     setReportError("");
     setLoadingReport(false);
@@ -841,6 +841,7 @@ export default function AuthPage() {
   useEffect(() => {
     const range = getReportDateRange();
     const requestKey = createGoogleReportRequestKey({
+      userId: auth?.user?.id,
       site: selectedSite,
       property: selectedAnalytics,
       ...range,
