@@ -790,7 +790,7 @@ export default function AuthPage() {
   }
 
   async function loadReport(options: { force?: boolean } = {}) {
-    if (!selectedSite || !selectedAnalytics || loadingReport) return;
+    if (!selectedSite || !selectedAnalytics || loadingReport || reportQuotaExhausted) return;
     const range = getReportDateRange();
     const requestKey = createGoogleReportRequestKey({
       userId: auth?.user?.id,
