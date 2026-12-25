@@ -10,6 +10,11 @@ import {
 } from "./Brand";
 import { EmptyStateIllustration } from "./WorkspaceVisuals";
 import { evaluateAnnotationImpact } from "../lib/seo-intelligence.js";
+import {
+  calculateSeoActionDelta,
+  findSeoTargetMetrics,
+  validateSeoActionAfterWindow,
+} from "../lib/seo-action-log.js";
 
 export type SeoAnnotationCategory =
   | "title_meta"
@@ -19,6 +24,26 @@ export type SeoAnnotationCategory =
   | "other";
 
 export type SeoAnnotationStatus = "planned" | "in_progress" | "done";
+export type SeoOpportunityType = "striking_distance" | "ctr_review" | "page_visibility";
+export type SeoTargetKind = "query" | "page";
+export type SeoActionMetrics = { clicks: number; impressions: number; ctr: number; position: number };
+export type SeoActionBaseline = SeoActionMetrics & { rangeStart: string; rangeEnd: string };
+export type SeoAnnotationMeasurement = {
+  id: string;
+  annotationId: string;
+  rangeStart: string;
+  rangeEnd: string;
+  metrics: SeoActionMetrics;
+  createdAt: string;
+};
+export type SeoOpportunityContext = {
+  id: string;
+  type: SeoOpportunityType;
+  targetKind: SeoTargetKind;
+  sourceProperty: string;
+  baselineRange: { startDate: string; endDate: string };
+  baselineMetrics: SeoActionMetrics;
+};
 
 export type SeoAnnotation = {
   id: string;
@@ -28,6 +53,11 @@ export type SeoAnnotation = {
   status: SeoAnnotationStatus;
   changeDate: string;
   notes: string;
+  opportunityId?: string | null;
+  opportunityType?: SeoOpportunityType | null;
+  targetKind?: SeoTargetKind | null;
+  sourceProperty?: string | null;
+  baseline?: SeoActionBaseline | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -56,12 +86,17 @@ export function ChangeLogPanel({
   onCreate,
   onUpdateStatus,
   onDelete,
+  measurements,
+  currentReport,
+  savingMeasurementId,
+  measurementError,
+  onSaveMeasurement,
 }: {
   annotations: SeoAnnotation[];
   dailySeries: Array<{ date: string; clicks: number; impressions: number }>;
   saving: boolean;
   error: string;
-  prefill: { title: string; target: string; category: SeoAnnotationCategory; notes: string } | null;
+  prefill: { title: string; target: string; category: SeoAnnotationCategory; notes: string; opportunity?: SeoOpportunityContext | null } | null;
   onClearPrefill: () => void;
   onCreate: (payload: {
     title: string;
@@ -70,9 +105,29 @@ export function ChangeLogPanel({
     status: SeoAnnotationStatus;
     changeDate: string;
     notes: string;
+    opportunityId?: string;
+    opportunityType?: SeoOpportunityType;
+    targetKind?: SeoTargetKind;
+    sourceProperty?: string;
+    baseline?: SeoActionBaseline;
   }) => Promise<boolean>;
   onUpdateStatus: (id: string, status: SeoAnnotationStatus) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  measurements: SeoAnnotationMeasurement[];
+  currentReport: {
+    siteUrl: string;
+    range: { startDate: string; endDate: string };
+    queries: Array<{ name: string; clicks: number; impressions: number; ctr: number; position: number }>;
+    pages: Array<{ name: string; clicks: number; impressions: number; ctr: number; position: number }>;
+  } | null;
+  savingMeasurementId: string | null;
+  measurementError: string;
+  onSaveMeasurement: (annotationId: string, payload: {
+    rangeStart: string;
+    rangeEnd: string;
+    sourceProperty: string;
+    metrics: SeoActionMetrics;
+  }) => Promise<boolean>;
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const [title, setTitle] = useState(prefill?.title || "");
@@ -81,6 +136,8 @@ export function ChangeLogPanel({
   const [status, setStatus] = useState<SeoAnnotationStatus>("done");
   const [changeDate, setChangeDate] = useState(today);
   const [notes, setNotes] = useState(prefill?.notes || "");
+  const [opportunityContext, setOpportunityContext] = useState<SeoOpportunityContext | null>(prefill?.opportunity || null);
+  const [formValidationError, setFormValidationError] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | SeoAnnotationStatus>("all");
 
   useEffect(() => {
@@ -89,17 +146,47 @@ export function ChangeLogPanel({
     setTarget(prefill.target);
     setCategory(prefill.category);
     setNotes(prefill.notes);
+    setOpportunityContext(prefill.opportunity || null);
+    setChangeDate(today);
     setStatus("planned");
+    setFormValidationError("");
     onClearPrefill();
   }, [prefill, onClearPrefill]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const ok = await onCreate({ title, target, category, status, changeDate, notes });
+    setFormValidationError("");
+    const baseline = opportunityContext
+      ? {
+        rangeStart: opportunityContext.baselineRange.startDate,
+        rangeEnd: opportunityContext.baselineRange.endDate,
+        ...opportunityContext.baselineMetrics,
+      }
+      : undefined;
+    if (opportunityContext && baseline && baseline.rangeEnd >= changeDate) {
+      setFormValidationError("Choose a change date after the baseline report ends. The baseline must represent pre-change performance.");
+      return;
+    }
+    const ok = await onCreate({
+      title,
+      target,
+      category,
+      status,
+      changeDate,
+      notes,
+      ...(opportunityContext && baseline ? {
+        opportunityId: opportunityContext.id,
+        opportunityType: opportunityContext.type,
+        targetKind: opportunityContext.targetKind,
+        sourceProperty: opportunityContext.sourceProperty,
+        baseline,
+      } : {}),
+    });
     if (ok) {
       setTitle("");
       setTarget("");
       setNotes("");
+      setOpportunityContext(null);
       setStatus("done");
     }
   }
@@ -205,6 +292,16 @@ export function ChangeLogPanel({
             />
           </label>
 
+          {opportunityContext && (
+            <div className="annotation-linked-baseline">
+              <b>Opportunity baseline attached</b>
+              <span>{opportunityContext.targetKind === "query" ? "Search query" : "Landing page"} · {opportunityContext.baselineRange.startDate} to {opportunityContext.baselineRange.endDate}</span>
+              <span>{opportunityContext.baselineMetrics.clicks.toLocaleString()} clicks · {opportunityContext.baselineMetrics.impressions.toLocaleString()} impressions · {(opportunityContext.baselineMetrics.ctr * 100).toFixed(2)}% CTR · pos {opportunityContext.baselineMetrics.position.toFixed(1)}</span>
+              <small>Choose a change date after this baseline period ends. Future measurements will use the same Google Search Console property.</small>
+            </div>
+          )}
+
+          {formValidationError && <p className="integration-error auth-inline-alert" role="alert">{formValidationError}</p>}
           {error && (
             <p className="integration-error auth-inline-alert" role="alert">
               <AlertTriangleIcon />
@@ -225,7 +322,7 @@ export function ChangeLogPanel({
         <div className="seo-opportunities-heading">
           <div>
             <b>Action queue &amp; impact log</b>
-            <span>Compare equal-length Before/After windows from your loaded Search Console daily series.</span>
+            <span>Track the sitewide trend and, for linked opportunities, compare target-level Search Console snapshots.</span>
           </div>
           <div className="trend-metric-switch" role="group" aria-label="Filter changes by status">
             {(["all", "planned", "in_progress", "done"] as const).map((key) => (
@@ -250,6 +347,29 @@ export function ChangeLogPanel({
           <div className="annotation-list">
             {filtered.map((item) => {
               const impact = evaluateAnnotationImpact({ changeDate: item.changeDate, daily: dailySeries });
+              const linkedMeasurements = measurements
+                .filter((measurement) => measurement.annotationId === item.id)
+                .sort((left, right) => right.rangeEnd.localeCompare(left.rangeEnd));
+              const latestMeasurement = linkedMeasurements[0] || null;
+              const targetMetrics = item.targetKind && currentReport
+                ? findSeoTargetMetrics({
+                  kind: item.targetKind,
+                  target: item.target,
+                  queries: currentReport.queries,
+                  pages: currentReport.pages,
+                })
+                : null;
+              const measurementEligibility = item.targetKind && item.baseline && currentReport
+                ? validateSeoActionAfterWindow({
+                  changeDate: item.changeDate,
+                  range: currentReport.range,
+                  sourceProperty: item.sourceProperty || "",
+                  currentProperty: currentReport.siteUrl,
+                })
+                : { eligible: false, reason: "no_report" };
+              const actionDelta = item.baseline && latestMeasurement
+                ? calculateSeoActionDelta(item.baseline, latestMeasurement.metrics)
+                : null;
               return (
                 <article className="annotation-card" key={item.id}>
                   <div className="annotation-card-head">
@@ -286,9 +406,89 @@ export function ChangeLogPanel({
                     </div>
                   </div>
 
+                  {item.opportunityId && item.baseline && (
+                    <section className="annotation-target-impact" aria-label="Target-level opportunity measurements">
+                      <div className="annotation-target-impact-heading">
+                        <b>Linked {item.targetKind === "query" ? "query" : "page"} opportunity</b>
+                        <span>Baseline: {item.baseline.rangeStart} – {item.baseline.rangeEnd}</span>
+                      </div>
+                      <div className="annotation-target-metrics">
+                        <div><small>Baseline clicks</small><b>{item.baseline.clicks.toLocaleString()}</b></div>
+                        <div><small>Baseline impressions</small><b>{item.baseline.impressions.toLocaleString()}</b></div>
+                        <div><small>Baseline CTR</small><b>{(item.baseline.ctr * 100).toFixed(2)}%</b></div>
+                        <div><small>Baseline position</small><b>{item.baseline.position.toFixed(1)}</b></div>
+                      </div>
+                      {latestMeasurement && (
+                        <>
+                          <div className="annotation-target-impact-heading">
+                            <b>Latest after snapshot</b>
+                            <span>{latestMeasurement.rangeStart} – {latestMeasurement.rangeEnd}</span>
+                          </div>
+                          <div className="annotation-target-metrics">
+                            <div><small>Clicks</small><b>{latestMeasurement.metrics.clicks.toLocaleString()}</b></div>
+                            <div><small>Impressions</small><b>{latestMeasurement.metrics.impressions.toLocaleString()}</b></div>
+                            <div><small>CTR</small><b>{(latestMeasurement.metrics.ctr * 100).toFixed(2)}%</b></div>
+                            <div><small>Position</small><b>{latestMeasurement.metrics.position.toFixed(1)}</b></div>
+                          </div>
+                          {actionDelta && (
+                            <div className="annotation-target-delta">
+                              <span className={actionDelta.clicks >= 0 ? "impact-positive" : "impact-negative"}>
+                                {actionDelta.clicks >= 0 ? "+" : ""}{actionDelta.clicks.toLocaleString()} clicks
+                                {actionDelta.clicksPercent !== null ? ` (${actionDelta.clicksPercent >= 0 ? "+" : ""}${(actionDelta.clicksPercent * 100).toFixed(1)}%)` : ""}
+                              </span>
+                              <span>{actionDelta.ctrPoints >= 0 ? "+" : ""}{actionDelta.ctrPoints.toFixed(2)} CTR points</span>
+                              <span>{actionDelta.position > 0 ? "+" : ""}{actionDelta.position.toFixed(1)} position (lower is better)</span>
+                            </div>
+                          )}
+                        </>
+                      )}
+                      {linkedMeasurements.length > 1 && (
+                        <div className="annotation-measurement-history">
+                          {linkedMeasurements.slice(1).map((measurement) => (
+                            <span key={measurement.id}>
+                              {measurement.rangeStart} – {measurement.rangeEnd}: {measurement.metrics.clicks.toLocaleString()} clicks · {(measurement.metrics.ctr * 100).toFixed(2)}% CTR · pos {measurement.metrics.position.toFixed(1)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {measurementEligibility.eligible && targetMetrics ? (
+                        <button
+                          type="button"
+                          className="auth-secondary annotation-measure-btn"
+                          disabled={savingMeasurementId === item.id}
+                          onClick={() => onSaveMeasurement(item.id, {
+                            rangeStart: currentReport!.range.startDate,
+                            rangeEnd: currentReport!.range.endDate,
+                            sourceProperty: currentReport!.siteUrl,
+                            metrics: targetMetrics,
+                          })}
+                        >
+                          <CheckCircleIcon />
+                          <span>{savingMeasurementId === item.id ? "Capturing…" : "Capture after snapshot"}</span>
+                        </button>
+                      ) : (
+                        <p className="annotation-measurement-note">
+                          {!currentReport
+                            ? "Load a report for the same Search Console property to measure this target."
+                            : measurementEligibility.reason === "different_property"
+                              ? "Switch to the same Search Console property used for the baseline."
+                              : measurementEligibility.reason === "after_window_not_complete"
+                                ? "The selected report includes a day that is not complete yet. Choose a completed date range."
+                                : !measurementEligibility.eligible
+                                  ? "For an after snapshot, choose a report window of at least 3 completed days that starts strictly after the change date."
+                                  : "This exact query/page is not present in the report's bounded rows. No zero-performance result is inferred."}
+                        </p>
+                      )}
+                      {measurementError && <p className="integration-error" role="alert">{measurementError}</p>}
+                      <small className="annotation-measurement-disclaimer">Observed Search Console movement is not proof the logged change caused it.</small>
+                    </section>
+                  )}
+
                   {item.notes && <p className="annotation-notes">{item.notes}</p>}
 
                   {impact.status === "ready" && impact.before && impact.after && impact.delta ? (
+                    <div className="annotation-impact-heading">Sitewide context (not target-level attribution)</div>
+                    <div className="annotation-impact-grid">
                     <div className="annotation-impact-grid">
                       <div>
                         <small>Before ({impact.windowDays}d)</small>
