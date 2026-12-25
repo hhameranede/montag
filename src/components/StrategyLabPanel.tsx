@@ -26,12 +26,10 @@ import {
   QuickWinMatrixChart,
   WorldDemandChart,
 } from "./Phase6Visuals";
-import { McpConnectPanel } from "./McpConnectPanel";
 import { EnterpriseStudioPanel } from "./EnterpriseStudioPanel";
-import { DeveloperHubPanel } from "./DeveloperHubPanel";
 import { OnboardingWizard } from "./OnboardingWizard";
 
-type LabTab = "diagnostics" | "enterprise" | "csv" | "speed" | "tasks" | "ops" | "mcp" | "devhub";
+type LabTab = "diagnostics" | "enterprise" | "csv" | "speed" | "tasks" | "ops";
 
 type ActionTask = {
   id: string;
@@ -454,13 +452,11 @@ export function StrategyLabPanel({
       <div className="lab-tabs" role="tablist" aria-label="Strategy Lab modules">
         {[
           { id: "diagnostics", label: "Diagnostics & SERP" },
-          { id: "enterprise", label: "Enterprise Suite" },
+          { id: "enterprise", label: "SEO strategy tools" },
           { id: "csv", label: "CSV Importer" },
           { id: "speed", label: "Speed & Links" },
           { id: "tasks", label: "Tasks & Comments" },
           { id: "ops", label: "Workspace operations" },
-          { id: "mcp", label: "MCP / AI Control" },
-          { id: "devhub", label: "API & MCP Hub" },
         ].map((item) => (
           <button
             key={item.id}
@@ -874,13 +870,10 @@ export function StrategyLabPanel({
         </div>
       )}
 
-      {tab === "mcp" && <McpConnectPanel onToast={onToast} isSandbox={isSandbox} />}
-
       {tab === "enterprise" && (
         <EnterpriseStudioPanel report={report} siteUrl={siteUrl} onToast={onToast} isSandbox={isSandbox} />
       )}
 
-      {tab === "devhub" && <DeveloperHubPanel onToast={onToast} />}
     </section>
   );
 }
