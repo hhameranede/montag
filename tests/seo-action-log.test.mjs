@@ -131,7 +131,7 @@ test("after measurement requires the same property and a complete post-change wi
   assert.equal(validateSeoActionAfterWindow({ ...base, range: { startDate: "2026-12-25", endDate: "2026-12-28" } }).reason, "after_window_must_start_after_change");
   assert.equal(validateSeoActionAfterWindow({ ...base, range: { startDate: "2026-12-27", endDate: "2026-12-28" } }).reason, "after_window_too_short");
   assert.equal(validateSeoActionAfterWindow({ ...base, range: { startDate: "2026-12-26", endDate: "2026-12-29" } }).reason, "measurement_window_length_mismatch");
-  assert.equal(validateSeoActionAfterWindow({ ...base, range: { startDate: "2026-12-26", endDate: "2026-12-30" } }).reason, "after_window_not_complete");
+  assert.equal(validateSeoActionAfterWindow({ ...base, range: { startDate: "2026-12-28", endDate: "2026-12-30" } }).reason, "after_window_not_complete");
 });
 
 test("target-level change deltas compare clicks, impressions, CTR and ranking position", () => {
@@ -226,8 +226,8 @@ test("SEO Action Log stores linked opportunity baseline and authenticated after 
   const beforeChange = await handleWorkspaceToolsRequest(
     request("https://orgarank.test/api/workspace/annotation-measurements", cookie, "POST", {
       annotationId: annotation.id,
-      rangeStart: dateOffset(-5),
-      rangeEnd: dateOffset(-3),
+      rangeStart: baselineStart,
+      rangeEnd: baselineEnd,
       sourceProperty,
       metrics: { clicks: 30, impressions: 1200, ctr: 0.025, position: 5.2 },
     }),
