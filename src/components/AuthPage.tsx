@@ -753,9 +753,15 @@ export default function AuthPage() {
     if (!googleStatus?.connected) return;
     const onlySite = getUnambiguousGooglePropertyId(googleStatus.searchConsoleProperties);
     const onlyAnalytics = getUnambiguousGooglePropertyId(googleStatus.analyticsProperties);
-    if (!selectedSite && onlySite) setSelectedSite(onlySite);
-    if (!selectedAnalytics && onlyAnalytics) setSelectedAnalytics(onlyAnalytics);
+    if (!isGooglePropertySelected(selectedSite, googleStatus.searchConsoleProperties)) setSelectedSite(onlySite);
+    if (!isGooglePropertySelected(selectedAnalytics, googleStatus.analyticsProperties)) setSelectedAnalytics(onlyAnalytics);
   }, [googleStatus, selectedSite, selectedAnalytics]);
+
+  useEffect(() => {
+    reportCacheRef.current.clear();
+    lastAutoReportKeyRef.current = "";
+    invalidateReport();
+  }, [auth?.user?.id]);
 
   function getReportDateRange() {
     const end = new Date();
@@ -787,6 +793,7 @@ export default function AuthPage() {
     if (!selectedSite || !selectedAnalytics || loadingReport) return;
     const range = getReportDateRange();
     const requestKey = createGoogleReportRequestKey({
+      userId: auth?.user?.id,
       site: selectedSite,
       property: selectedAnalytics,
       ...range,
