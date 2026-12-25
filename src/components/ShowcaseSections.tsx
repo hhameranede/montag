@@ -697,7 +697,7 @@ export function PricingMatrix() {
                 </th>
                 <th>
                   <b>Pro</b>
-                  <small>Full 16-month scale</small>
+                  <small>Advanced analysis</small>
                 </th>
               </tr>
             </thead>
@@ -730,7 +730,7 @@ export function PricingMatrix() {
         </div>
 
         <div className="pricing-foot">
-          <span>Paid plans require a verified subscription grant; there is no client-side plan switch in this build.</span>
+          <span>Paid features are enabled automatically after your subscription is verified.</span>
           <a className="button button-dark" href="/login">
             <span>Start with Free workspace</span>
             <ArrowIcon />
