@@ -51,6 +51,10 @@ import {
   type SeoAnnotation,
   type SeoAnnotationCategory,
   type SeoAnnotationStatus,
+  type SeoAnnotationMeasurement,
+  type SeoActionBaseline,
+  type SeoActionMetrics,
+  type SeoOpportunityContext,
 } from "./ChangeLogPanel";
 import {
   ReportsSharePanel,
@@ -384,11 +388,15 @@ export default function AuthPage() {
   const [annotations, setAnnotations] = useState<SeoAnnotation[]>([]);
   const [savingAnnotation, setSavingAnnotation] = useState(false);
   const [annotationError, setAnnotationError] = useState("");
+  const [annotationMeasurements, setAnnotationMeasurements] = useState<SeoAnnotationMeasurement[]>([]);
+  const [savingAnnotationMeasurementId, setSavingAnnotationMeasurementId] = useState<string | null>(null);
+  const [annotationMeasurementError, setAnnotationMeasurementError] = useState("");
   const [annotationPrefill, setAnnotationPrefill] = useState<{
     title: string;
     target: string;
     category: SeoAnnotationCategory;
     notes: string;
+    opportunity?: SeoOpportunityContext | null;
   } | null>(null);
   const [attributionFilter, setAttributionFilter] = useState<"all" | "high_traffic_low_conv" | "high_converting">("all");
   const [shares, setShares] = useState<ShareLinkItem[]>([]);
@@ -668,6 +676,12 @@ export default function AuthPage() {
         if (active && Array.isArray(value?.annotations)) setAnnotations(value.annotations);
       })
       .catch(() => {});
+    fetch("/api/workspace/annotation-measurements", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() as Promise<{ measurements: SeoAnnotationMeasurement[] }> : null)
+      .then((value) => {
+        if (active && Array.isArray(value?.measurements)) setAnnotationMeasurements(value.measurements);
+      })
+      .catch(() => {});
     fetch("/api/workspace/shares", { credentials: "same-origin", cache: "no-store" })
       .then(async (response) => response.ok ? response.json() as Promise<{ shares: ShareLinkItem[] }> : null)
       .then((value) => {
@@ -796,6 +810,11 @@ export default function AuthPage() {
     status: SeoAnnotationStatus;
     changeDate: string;
     notes: string;
+    opportunityId?: string;
+    opportunityType?: SeoOpportunityContext["type"];
+    targetKind?: SeoOpportunityContext["targetKind"];
+    sourceProperty?: string;
+    baseline?: SeoActionBaseline;
   }): Promise<boolean> {
     setSavingAnnotation(true);
     setAnnotationError("");
@@ -815,6 +834,45 @@ export default function AuthPage() {
       return false;
     } finally {
       setSavingAnnotation(false);
+    }
+  }
+
+  async function captureAnnotationMeasurement(id: string, payload: {
+    rangeStart: string;
+    rangeEnd: string;
+    sourceProperty: string;
+    metrics: SeoActionMetrics;
+  }): Promise<boolean> {
+    setSavingAnnotationMeasurementId(id);
+    setAnnotationMeasurementError("");
+    try {
+      const response = await fetch("/api/workspace/annotation-measurements", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ annotationId: id, ...payload }),
+      });
+      const value = await response.json() as { measurement?: SeoAnnotationMeasurement; error?: string };
+      if (!response.ok || !value.measurement) {
+        const messages: Record<string, string> = {
+          measurement_already_captured: "This report window has already been captured for this action.",
+          measurement_property_mismatch: "Select the same Search Console property used for the baseline.",
+          measurement_window_not_complete: "Choose at least three fully completed days after the change date.",
+          measurement_must_start_after_change: "The after window must start strictly after the change date.",
+          measurement_limit_reached: "This action has reached its measurement history limit.",
+        };
+        throw new Error(messages[value.error || ""] || "Could not capture this after snapshot.");
+      }
+      setAnnotationMeasurements((current) => [
+        value.measurement as SeoAnnotationMeasurement,
+        ...current.filter((item) => item.id !== value.measurement?.id),
+      ]);
+      return true;
+    } catch (error) {
+      setAnnotationMeasurementError(error instanceof Error ? error.message : "Could not capture this after snapshot.");
+      return false;
+    } finally {
+      setSavingAnnotationMeasurementId(null);
     }
   }
 
@@ -2562,6 +2620,16 @@ export default function AuthPage() {
                 onCreate={createAnnotation}
                 onUpdateStatus={updateAnnotationStatus}
                 onDelete={deleteAnnotation}
+                measurements={annotationMeasurements}
+                currentReport={report ? {
+                  siteUrl: selectedSite,
+                  range: report.range,
+                  queries: report.searchConsole.queries,
+                  pages: report.searchConsole.pages,
+                } : null}
+                savingMeasurementId={savingAnnotationMeasurementId}
+                measurementError={annotationMeasurementError}
+                onSaveMeasurement={captureAnnotationMeasurement}
               />
             )}
 
@@ -3078,6 +3146,7 @@ export default function AuthPage() {
                         type="button"
                         className="button button-dark"
                         onClick={() => {
+                          const targetKind: "query" | "page" = drawer.item.type === "page_visibility" ? "page" : "query";
                           setAnnotationPrefill({
                             title: drawer.item.type === "ctr_review"
                               ? `Improve title & snippet CTR`
@@ -3087,6 +3156,14 @@ export default function AuthPage() {
                             target: drawer.item.target,
                             category: drawer.item.type === "ctr_review" ? "title_meta" : "content_update",
                             notes: drawer.item.nextStep,
+                            opportunity: report && selectedSite ? {
+                              id: drawer.item.id,
+                              type: drawer.item.type,
+                              targetKind,
+                              sourceProperty: selectedSite,
+                              baselineRange: report.range,
+                              baselineMetrics: drawer.item.evidence,
+                            } : null,
                           });
                           setDrawer(null);
                           setActiveSection("annotations");
