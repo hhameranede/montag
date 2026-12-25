@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangleIcon,
   AnalyticsIcon,
@@ -104,6 +104,12 @@ import {
 import { StrategyLabPanel } from "./StrategyLabPanel";
 import { TRANSLATIONS } from "../lib/i18n";
 import { getGoogleSetupState } from "../lib/google-setup-state.js";
+import {
+  createGoogleReportRequestKey,
+  getUnambiguousGooglePropertyId,
+  isGooglePropertySelected,
+  shouldAutoGenerateGoogleReport,
+} from "../lib/report-auto-load.js";
 import { clearPlanIntent, normalizePlanIntent, rememberPlanIntentFromSearch } from "../lib/plan-intent.js";
 import {
   buildPrioritizedActionPlan,
@@ -368,6 +374,11 @@ export default function AuthPage() {
   const [selectedAnalytics, setSelectedAnalytics] = useState("");
   const [report, setReport] = useState<GoogleReport | null>(null);
   const [loadingReport, setLoadingReport] = useState(false);
+  const [loadedReportKey, setLoadedReportKey] = useState("");
+  const [reportError, setReportError] = useState("");
+  const reportRequestIdRef = useRef(0);
+  const lastAutoReportKeyRef = useRef("");
+  const reportCacheRef = useRef(new Map<string, GoogleReport>());
   const [reportWindow, setReportWindow] = useState("28");
   const [trendMetric, setTrendMetric] = useState<"clicks" | "impressions" | "sessions">("clicks");
   const [queryFilter, setQueryFilter] = useState("");
@@ -740,11 +751,17 @@ export default function AuthPage() {
 
   useEffect(() => {
     if (!googleStatus?.connected) return;
-    const firstSite = googleStatus.searchConsoleProperties[0];
-    const firstAnalytics = googleStatus.analyticsProperties[0];
-    if (!selectedSite && firstSite) setSelectedSite(firstSite.external_id || firstSite.propertyId || "");
-    if (!selectedAnalytics && firstAnalytics) setSelectedAnalytics(firstAnalytics.external_id || firstAnalytics.propertyId || "");
+    const onlySite = getUnambiguousGooglePropertyId(googleStatus.searchConsoleProperties);
+    const onlyAnalytics = getUnambiguousGooglePropertyId(googleStatus.analyticsProperties);
+    if (!isGooglePropertySelected(selectedSite, googleStatus.searchConsoleProperties)) setSelectedSite(onlySite);
+    if (!isGooglePropertySelected(selectedAnalytics, googleStatus.analyticsProperties)) setSelectedAnalytics(onlyAnalytics);
   }, [googleStatus, selectedSite, selectedAnalytics]);
+
+  useEffect(() => {
+    reportCacheRef.current.clear();
+    lastAutoReportKeyRef.current = "";
+    invalidateReport();
+  }, [auth?.user?.id]);
 
   function getReportDateRange() {
     const end = new Date();
@@ -757,26 +774,114 @@ export default function AuthPage() {
     };
   }
 
-  async function loadReport() {
-    if (!selectedSite || !selectedAnalytics) return;
+  function invalidateReport() {
+    reportRequestIdRef.current += 1;
+    setReport(null);
+    setLoadedReportKey("");
+    setReportError("");
+    setLoadingReport(false);
+  }
+
+  function refreshPlanUsage() {
+    fetch("/api/google/usage", { credentials: "same-origin", cache: "no-store" })
+      .then((result) => result.ok ? result.json() as Promise<PlanUsage> : null)
+      .then((usage) => { if (usage) setPlanUsage(usage); })
+      .catch(() => {});
+  }
+
+  async function loadReport(options: { force?: boolean } = {}) {
+    if (!selectedSite || !selectedAnalytics || loadingReport || reportQuotaExhausted) return;
+    const range = getReportDateRange();
+    const requestKey = createGoogleReportRequestKey({
+      userId: auth?.user?.id,
+      site: selectedSite,
+      property: selectedAnalytics,
+      ...range,
+    });
+    if (!options.force && report && loadedReportKey === requestKey) return;
+
+    const requestId = ++reportRequestIdRef.current;
     setLoadingReport(true);
+    setReportError("");
     try {
-      const query = new URLSearchParams({ site: selectedSite, property: selectedAnalytics, ...getReportDateRange() });
-      const response = await fetch(`/api/google/report?${query.toString()}`, { credentials: "same-origin", cache: "no-store" });
+      const query = new URLSearchParams({
+        site: selectedSite,
+        property: selectedAnalytics,
+        ...range,
+      });
+      const response = await fetch(`/api/google/report?${query.toString()}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
       const value = await response.json() as GoogleReport & { error?: string };
       if (!response.ok) throw new Error(value.error || "google_report_failed");
+      if (requestId !== reportRequestIdRef.current) return;
       setReport(value);
-      fetch("/api/google/usage", { credentials: "same-origin", cache: "no-store" }).then((result) => result.ok ? result.json() as Promise<PlanUsage> : null).then((usage) => { if (usage) setPlanUsage(usage); }).catch(() => {});
+      setLoadedReportKey(requestKey);
+      reportCacheRef.current.set(requestKey, value);
+      setReportError("");
+      refreshPlanUsage();
     } catch (error) {
+      if (requestId !== reportRequestIdRef.current) return;
       const code = error instanceof Error ? error.message : "google_report_failed";
-      const message = code === "plan_report_range_exceeded" ? `This reporting range is not included in ${activePlan.name}. Choose a shorter period or a higher plan.`
-        : code === "monthly_quota_exceeded" ? "Your monthly report refresh allowance has been used. It resets at the start of next month."
-          : "Could not load live analytics. Confirm both APIs are enabled and the selected properties are accessible.";
-      setGoogleStatus((current) => current ? { ...current, error: message } : null);
+      const message = code === "plan_report_range_exceeded"
+        ? `This reporting range is not included in ${activePlan.name}. Choose a shorter period or a higher plan.`
+        : code === "monthly_quota_exceeded"
+          ? "Your monthly report refresh allowance has been used. It resets at the start of next month."
+          : code === "google_property_not_authorized"
+            ? "The selected Google property is no longer available to this account. Refresh your Google properties and select it again."
+            : "Could not load live analytics. Check Google API access and the selected properties, then retry.";
+      setReportError(message);
+      refreshPlanUsage();
     } finally {
-      setLoadingReport(false);
+      if (requestId === reportRequestIdRef.current) setLoadingReport(false);
     }
   }
+
+  useEffect(() => {
+    const range = getReportDateRange();
+    const requestKey = createGoogleReportRequestKey({
+      userId: auth?.user?.id,
+      site: selectedSite,
+      property: selectedAnalytics,
+      ...range,
+    });
+    const cachedReport = reportCacheRef.current.get(requestKey);
+    if (cachedReport) {
+      setReport(cachedReport);
+      setLoadedReportKey(requestKey);
+      setReportError("");
+      return;
+    }
+
+    const shouldLoad = shouldAutoGenerateGoogleReport({
+      authenticated: Boolean(auth?.authenticated),
+      googleStatus,
+      selectedSite,
+      selectedAnalytics,
+      searchConsoleProperties: googleStatus?.searchConsoleProperties,
+      analyticsProperties: googleStatus?.analyticsProperties,
+      remainingRefreshes: planUsage?.usage.reports.remaining,
+      requestKey,
+      lastAttemptedKey: lastAutoReportKeyRef.current,
+      loadedReportKey,
+      loading: loadingReport,
+    });
+    if (!shouldLoad) return;
+
+    lastAutoReportKeyRef.current = requestKey;
+    void loadReport();
+  }, [
+    auth?.authenticated,
+    auth?.user?.id,
+    googleStatus,
+    selectedSite,
+    selectedAnalytics,
+    reportWindow,
+    planUsage?.usage.reports.remaining,
+    loadedReportKey,
+    loadingReport,
+  ]);
 
   async function saveBrandTerms() {
     const parsed = parseBrandTerms(brandTermsInput);
@@ -1621,7 +1726,7 @@ export default function AuthPage() {
       hint: "Switch site",
       onSelect: () => {
         setSelectedSite(site.id);
-        setReport(null);
+        invalidateReport();
         setActiveSection("overview");
       },
     })),
@@ -1641,14 +1746,16 @@ export default function AuthPage() {
         group: "Actions",
         label: "Reload live Search Console + GA4 report",
         hint: "Data",
-        onSelect: () => { loadReport(); },
+        onSelect: () => { void loadReport({ force: true }); },
       }]
       : []),
   ];
 
   const isDataSection = activeSection !== "account" && activeSection !== "annotations" && activeSection !== "reports" && activeSection !== "alerts" && activeSection !== "watchlist" && activeSection !== "clusters" && activeSection !== "agency" && activeSection !== "lab";
   const googleSetupState = getGoogleSetupState(googleStatus);
-  const canLoadReport = googleSetupState === "ready" && Boolean(selectedSite && selectedAnalytics);
+  const canLoadReport = googleSetupState === "ready"
+    && isGooglePropertySelected(selectedSite, googleStatus?.searchConsoleProperties)
+    && isGooglePropertySelected(selectedAnalytics, googleStatus?.analyticsProperties);
   const reportQuotaExhausted = planUsage?.usage.reports.remaining === 0;
 
   /* Authenticated Full SaaS App Shell */
@@ -1908,7 +2015,7 @@ export default function AuthPage() {
                 <section className="context-strip" aria-label="Report data source controls">
                   <div className="context-strip-field">
                     <SearchConsoleIcon />
-                    <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); setReport(null); setUrlInspections({}); setSelectedInspectionUrls([]); setInspectionError(""); }}>
+                    <select aria-label="Select Search Console property" value={selectedSite} onChange={(event) => { setSelectedSite(event.target.value); invalidateReport(); setUrlInspections({}); setSelectedInspectionUrls([]); setInspectionError(""); }}>
                       <option value="">Search Console site…</option>
                       {googleStatus.searchConsoleProperties.map((property) => {
                         const id = property.external_id || property.propertyId || "";
@@ -1919,7 +2026,7 @@ export default function AuthPage() {
                   </div>
                   <div className="context-strip-field">
                     <AnalyticsIcon />
-                    <select aria-label="Select Google Analytics 4 property" value={selectedAnalytics} onChange={(event) => { setSelectedAnalytics(event.target.value); setReport(null); }}>
+                    <select aria-label="Select Google Analytics 4 property" value={selectedAnalytics} onChange={(event) => { setSelectedAnalytics(event.target.value); invalidateReport(); }}>
                       <option value="">GA4 property…</option>
                       {googleStatus.analyticsProperties.map((property) => {
                         const id = property.external_id || property.propertyId || "";
@@ -1930,7 +2037,7 @@ export default function AuthPage() {
                   </div>
                   <div className="context-strip-field context-strip-period">
                     <CalendarIcon />
-                    <select id="report-window" aria-label="Reporting period" value={reportWindow} onChange={(event) => { setReportWindow(event.target.value); setReport(null); }}>
+                    <select id="report-window" aria-label="Reporting period" value={reportWindow} onChange={(event) => { setReportWindow(event.target.value); invalidateReport(); }}>
                       <option value="7">7 days</option>
                       <option value="28">28 days</option>
                       <option value="90">90 days</option>
@@ -1940,10 +2047,31 @@ export default function AuthPage() {
                     </select>
                     <ChevronDownIcon className="select-chevron" />
                   </div>
-                  <button className="button button-dark context-strip-load" type="button" onClick={loadReport} disabled={loadingReport || !canLoadReport || reportQuotaExhausted}>
-                    <BarChartIcon />
-                    <span>{loadingReport ? "Loading…" : report ? "Refresh report" : "Generate report"}</span>
-                  </button>
+                  {report && (
+                    <button
+                      className="button button-dark context-strip-load"
+                      type="button"
+                      onClick={() => { void loadReport({ force: true }); }}
+                      disabled={loadingReport || !canLoadReport || reportQuotaExhausted}
+                    >
+                      <BarChartIcon />
+                      <span>{loadingReport ? "Refreshing…" : "Refresh report"}</span>
+                    </button>
+                  )}
+                  {!report && reportError && (
+                    <button
+                      className="button button-dark context-strip-load"
+                      type="button"
+                      onClick={() => { void loadReport({ force: true }); }}
+                      disabled={loadingReport || !canLoadReport || reportQuotaExhausted}
+                    >
+                      <RefreshIcon />
+                      <span>Retry report</span>
+                    </button>
+                  )}
+                  {!report && !reportError && loadingReport && (
+                    <span className="context-strip-status" role="status">Generating report automatically…</span>
+                  )}
                   <div className="context-strip-icons">
                     <button type="button" className="context-icon-btn" onClick={discoverProperties} disabled={discovering} title="Refresh Google properties" aria-label="Refresh properties">
                       <RefreshIcon className={discovering ? "spin-icon" : ""} />
@@ -1952,7 +2080,13 @@ export default function AuthPage() {
                       <UnlinkIcon />
                     </button>
                   </div>
-                  {googleStatus.error && <p className="integration-error context-strip-error">{googleStatus.error}</p>}
+                  {googleStatus.error && <p className="integration-error context-strip-error" role="alert">{googleStatus.error}</p>}
+                  {reportError && <p className="integration-error context-strip-error" role="alert">{reportError}</p>}
+                  {report && loadedReportKey && (
+                    <p className="context-strip-status context-strip-error" role="status">
+                      Live report ready · {report.range.startDate} – {report.range.endDate}
+                    </p>
+                  )}
                   {googleNotice && googleNotice === "google_connected" && (
                     <p className="integration-success context-strip-error" role="status">{errorMessages[googleNotice]}</p>
                   )}
@@ -2006,22 +2140,39 @@ export default function AuthPage() {
                   </>
                 ) : (
                   <>
-                    <b>Your Google data is ready</b>
-                    <p>Choose the Search Console site and GA4 property in the bar above, then generate your first live SEO report.</p>
-                    <p className="app-setup-note">
-                      {planUsage
-                        ? `${planUsage.usage.reports.remaining} of ${planUsage.usage.reports.limit} report refreshes remain this month. Generating a report uses one refresh.`
-                        : "Each generated report uses one monthly report refresh."}
-                    </p>
-                    <button
-                      type="button"
-                      className="button button-dark"
-                      disabled={!canLoadReport || reportQuotaExhausted}
-                      onClick={loadReport}
-                    >
-                      <BarChartIcon />
-                      <span>{reportQuotaExhausted ? "Monthly report limit reached" : "Generate first SEO report"}</span>
-                    </button>
+                    {!canLoadReport ? (
+                      <>
+                        <b>Select the properties for this report</b>
+                        <p>
+                          {googleStatus.searchConsoleProperties.length > 1 || googleStatus.analyticsProperties.length > 1
+                            ? "Choose the matching Search Console site and GA4 property above. OrgaRank will start your report automatically after both are selected."
+                            : "Your Google properties are being prepared. The report starts automatically as soon as both sources are ready."}
+                        </p>
+                      </>
+                    ) : !planUsage ? (
+                      <>
+                        <b>Checking your report allowance</b>
+                        <p>OrgaRank is checking your monthly refresh allowance before generating the report.</p>
+                      </>
+                    ) : reportQuotaExhausted ? (
+                      <>
+                        <b>Monthly report refresh limit reached</b>
+                        <p>Your Google connection is ready, but no refreshes remain this month. Your allowance resets {planUsage.usage.reports.resetsAt ? `on ${new Date(planUsage.usage.reports.resetsAt).toLocaleDateString()}` : "at the start of the next month"}.</p>
+                      </>
+                    ) : reportError ? (
+                      <>
+                        <b>We couldn't finish your report</b>
+                        <p>Check the message above the report controls, then use Retry report when the issue is resolved.</p>
+                      </>
+                    ) : (
+                      <>
+                        <b>Your Google data is ready</b>
+                        <p>OrgaRank is preparing your live Search Console + GA4 report automatically. You can keep exploring this workspace while it loads.</p>
+                        <p className="app-setup-note">
+                          {planUsage.usage.reports.remaining} of {planUsage.usage.reports.limit} report refreshes remain this month. A new report refresh uses one.
+                        </p>
+                      </>
+                    )}
                   </>
                 )}
                 {googleStatus.error && <p className="integration-error" role="alert">{googleStatus.error}</p>}
@@ -2674,7 +2825,7 @@ export default function AuthPage() {
                         className="button button-dark"
                         onClick={() => {
                           setReportWindow("90");
-                          setReport(null);
+                          invalidateReport();
                           setActiveSection("overview");
                         }}
                       >
@@ -2814,7 +2965,7 @@ export default function AuthPage() {
                 teamStatus={teamStatus}
                 onSelectSite={(siteId) => {
                   setSelectedSite(siteId);
-                  setReport(null);
+                  invalidateReport();
                   setActiveSection("overview");
                 }}
                 onSaveBranding={saveBranding}
