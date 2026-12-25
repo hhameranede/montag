@@ -19,8 +19,9 @@ export function isGooglePropertySelected(selectedId, properties) {
   return properties.some((property) => getGooglePropertyId(property) === selectedId);
 }
 
-export function createGoogleReportRequestKey({ site, property, startDate, endDate }) {
+export function createGoogleReportRequestKey({ userId, site, property, startDate, endDate }) {
   return JSON.stringify([
+    String(userId || ""),
     String(site || ""),
     String(property || ""),
     String(startDate || ""),
