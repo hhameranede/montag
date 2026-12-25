@@ -338,6 +338,7 @@ export function ChangeLogPanel({
           </div>
         </div>
 
+        {measurementError && <p className="integration-error auth-inline-alert" role="alert">{measurementError}</p>}
         {!filtered.length ? (
           <div className="annotation-empty">
             <EmptyStateIllustration variant="changelog" />
@@ -363,6 +364,7 @@ export function ChangeLogPanel({
                 ? validateSeoActionAfterWindow({
                   changeDate: item.changeDate,
                   range: currentReport.range,
+                  baselineRange: { startDate: item.baseline.rangeStart, endDate: item.baseline.rangeEnd },
                   sourceProperty: item.sourceProperty || "",
                   currentProperty: currentReport.siteUrl,
                 })
@@ -479,7 +481,6 @@ export function ChangeLogPanel({
                                   : "This exact query/page is not present in the report's bounded rows. No zero-performance result is inferred."}
                         </p>
                       )}
-                      {measurementError && <p className="integration-error" role="alert">{measurementError}</p>}
                       <small className="annotation-measurement-disclaimer">Observed Search Console movement is not proof the logged change caused it.</small>
                     </section>
                   )}
