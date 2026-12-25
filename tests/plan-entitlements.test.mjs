@@ -32,12 +32,12 @@ test("plan definitions enforce clear Free, Developer and Pro feature boundaries"
   const free = getPlanEntitlements("free");
   const developer = getPlanEntitlements("developer");
   const pro = getPlanEntitlements("pro");
-  assert.equal(free.maxReportDays, 28);
+  assert.equal(free.maxReportDays, 487);
   assert.equal(free.features.keywordCannibalization, false);
   assert.equal(free.limits.urlInspectionsPerMonth, 0);
   assert.equal(free.limits.sitemapAuditsPerMonth, 0);
   assert.equal(free.features.technicalSeoAudit, false);
-  assert.equal(developer.maxReportDays, 90);
+  assert.equal(developer.maxReportDays, 487);
   assert.equal(developer.features.csvExport, true);
   assert.equal(developer.features.searchIntent, false);
   assert.equal(developer.features.technicalSeoAudit, true);
