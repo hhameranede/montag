@@ -1,6 +1,7 @@
 import { parseBrandTerms } from "../src/lib/seo-intelligence.js";
 import { DEFAULT_ALERT_RULES, normalizeAlertRules } from "../src/lib/anomaly-health.js";
 import { sanitizeBranding } from "./agency-suite.js";
+import { validateSeoActionAfterWindow, validateSeoActionBaseline } from "../src/lib/seo-action-log.js";
 
 const SESSION_COOKIE = "__Host-orgarank_session";
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -8,6 +9,8 @@ const ALLOWED_CATEGORIES = new Set(["title_meta", "content_update", "internal_li
 const ALLOWED_STATUSES = new Set(["planned", "in_progress", "done"]);
 const MAX_BODY_BYTES = 128 * 1024;
 const MAX_ANNOTATIONS_PER_WORKSPACE = 200;
+const MAX_ACTION_MEASUREMENTS_PER_ANNOTATION = 24;
+const ALLOWED_OPPORTUNITY_TYPES = new Set(["striking_distance", "ctr_review", "page_visibility"]);
 const MAX_SHARES_PER_WORKSPACE = 50;
 const MAX_SNAPSHOTS_PER_WORKSPACE = 100;
 const MAX_WATCHLIST_PER_WORKSPACE = 100;
@@ -159,6 +162,23 @@ async function authenticateWorkspace(request, env) {
   return { userId: session.user_id, workspaceId: session.workspace_id };
 }
 
+function parseStoredJson(value, fallback = null) {
+  try { return typeof value === "string" ? JSON.parse(value) : fallback; } catch { return fallback; }
+}
+
+function sanitizeActionMetrics(value) {
+  const metrics = {
+    clicks: Number(value?.clicks),
+    impressions: Number(value?.impressions),
+    ctr: Number(value?.ctr),
+    position: Number(value?.position),
+  };
+  if (!Object.values(metrics).every(Number.isFinite)
+    || metrics.clicks < 0 || metrics.impressions <= 0
+    || metrics.ctr < 0 || metrics.ctr > 1 || metrics.position < 0) return null;
+  return metrics;
+}
+
 function serializeAnnotation(row) {
   return {
     id: row.id,
@@ -168,8 +188,29 @@ function serializeAnnotation(row) {
     status: row.status,
     changeDate: row.change_date,
     notes: row.notes || "",
+    opportunityId: row.opportunity_id || null,
+    opportunityType: row.opportunity_type || null,
+    targetKind: row.target_kind || null,
+    sourceProperty: row.source_property || null,
+    baseline: parseStoredJson(row.baseline_json, null),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function serializeActionMeasurement(row) {
+  return {
+    id: row.id,
+    annotationId: row.annotation_id,
+    rangeStart: row.range_start,
+    rangeEnd: row.range_end,
+    metrics: {
+      clicks: Number(row.clicks),
+      impressions: Number(row.impressions),
+      ctr: Number(row.ctr),
+      position: Number(row.avg_position),
+    },
+    createdAt: row.created_at,
   };
 }
 
@@ -250,6 +291,7 @@ export async function handleWorkspaceToolsRequest(request, env) {
 
   const isBrandTerms = path === "/api/workspace/brand-terms";
   const isAnnotationsRoot = path === "/api/workspace/annotations";
+  const isAnnotationMeasurements = path === "/api/workspace/annotation-measurements";
   const annotationMatch = path.match(/^\/api\/workspace\/annotations\/([a-zA-Z0-9_-]{8,64})$/);
   const isSharesRoot = path === "/api/workspace/shares";
   const shareMatch = path.match(/^\/api\/workspace\/shares\/([a-zA-Z0-9_-]{8,64})$/);
@@ -259,7 +301,7 @@ export async function handleWorkspaceToolsRequest(request, env) {
   const isWatchlistRoot = path === "/api/workspace/watchlist";
   const watchlistMatch = path.match(/^\/api\/workspace\/watchlist\/([a-zA-Z0-9_-]{8,64})$/);
 
-  if (!isBrandTerms && !isAnnotationsRoot && !annotationMatch && !isSharesRoot && !shareMatch && !isAlertRules && !isSnapshotsRoot && !snapshotMatch && !isWatchlistRoot && !watchlistMatch) return null;
+  if (!isBrandTerms && !isAnnotationsRoot && !annotationMatch && !isAnnotationMeasurements && !isSharesRoot && !shareMatch && !isAlertRules && !isSnapshotsRoot && !snapshotMatch && !isWatchlistRoot && !watchlistMatch) return null;
 
   const isMutation = request.method !== "GET" && request.method !== "HEAD";
   if (isMutation && !sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
@@ -646,10 +688,113 @@ export async function handleWorkspaceToolsRequest(request, env) {
     return json({ error: "method_not_allowed" }, 405, { Allow: "GET, PUT" });
   }
 
+  if (isAnnotationMeasurements) {
+    if (request.method === "GET") {
+      const { results } = await env.DB.prepare(
+        `SELECT id, annotation_id, range_start, range_end, clicks, impressions, ctr, avg_position, created_at
+           FROM seo_annotation_measurements
+          WHERE workspace_id = ?
+          ORDER BY range_end DESC, created_at DESC
+          LIMIT 1000`,
+      ).bind(workspaceId).all();
+      return json({ measurements: (results || []).map(serializeActionMeasurement) });
+    }
+
+    if (request.method === "POST") {
+      const parsed = await readJsonBody(request);
+      if (parsed.error) return parsed.error;
+
+      const annotationId = String(parsed.data?.annotationId || "").trim().slice(0, 64);
+      const rangeStart = validDate(parsed.data?.rangeStart);
+      const rangeEnd = validDate(parsed.data?.rangeEnd);
+      const sourceProperty = String(parsed.data?.sourceProperty || "").trim().slice(0, 2048);
+      const metrics = sanitizeActionMetrics(parsed.data?.metrics);
+
+      if (!/^ann_[a-f0-9]{16}$/.test(annotationId) || !rangeStart || !rangeEnd || rangeStart > rangeEnd || !metrics || !sourceProperty) {
+        return json({ error: "invalid_action_measurement" }, 400);
+      }
+
+      const annotation = await env.DB.prepare(
+`SELECT id, change_date, target_kind, source_property, baseline_json
+           FROM seo_annotations
+          WHERE id = ? AND workspace_id = ?
+          LIMIT 1`,
+      ).bind(annotationId, workspaceId).first();
+      if (!annotation) return json({ error: "not_found" }, 404);
+      if (!annotation.target_kind || !annotation.source_property) {
+        return json({ error: "annotation_not_linked_to_opportunity" }, 409);
+      }
+      if (sourceProperty !== annotation.source_property) {
+        return json({ error: "measurement_property_mismatch" }, 403);
+      }
+      const baseline = parseStoredJson(annotation.baseline_json, {});
+      const eligibility = validateSeoActionAfterWindow({
+        changeDate: annotation.change_date,
+        range: { startDate: rangeStart, endDate: rangeEnd },
+        baselineRange: { startDate: baseline.rangeStart, endDate: baseline.rangeEnd },
+        sourceProperty: annotation.source_property,
+        currentProperty: sourceProperty,
+      });
+      if (!eligibility.eligible) {
+        const code = eligibility.reason === "different_property"
+          ? "measurement_property_mismatch"
+          : eligibility.reason === "after_window_must_start_after_change"
+            ? "measurement_must_start_after_change"
+            : eligibility.reason === "measurement_window_length_mismatch"
+              ? "measurement_window_length_mismatch"
+              : "measurement_window_not_complete";
+        return json({ error: code }, code === "measurement_property_mismatch" ? 403 : 400);
+      }
+
+      const existing = await env.DB.prepare(
+        `SELECT id FROM seo_annotation_measurements
+          WHERE annotation_id = ? AND range_start = ? AND range_end = ?
+          LIMIT 1`,
+      ).bind(annotationId, rangeStart, rangeEnd).first();
+      if (existing) return json({ error: "measurement_already_captured" }, 409);
+
+      const countRow = await env.DB.prepare(
+        "SELECT COUNT(*) AS total FROM seo_annotation_measurements WHERE annotation_id = ? AND workspace_id = ?",
+      ).bind(annotationId, workspaceId).first();
+      if (Number(countRow?.total || 0) >= MAX_ACTION_MEASUREMENTS_PER_ANNOTATION) {
+        return json({ error: "measurement_limit_reached" }, 409);
+      }
+
+      const id = `asm_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      const nowIso = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO seo_annotation_measurements
+           (id, workspace_id, annotation_id, range_start, range_end, clicks, impressions, ctr, avg_position, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        id, workspaceId, annotationId, rangeStart, rangeEnd,
+        metrics.clicks, metrics.impressions, metrics.ctr, metrics.position, userId, nowIso,
+      ).run();
+
+      return json({
+        measurement: serializeActionMeasurement({
+          id,
+          annotation_id: annotationId,
+          range_start: rangeStart,
+          range_end: rangeEnd,
+          ...{
+            clicks: metrics.clicks,
+            impressions: metrics.impressions,
+            ctr: metrics.ctr,
+            avg_position: metrics.position,
+          },
+          created_at: nowIso,
+        }),
+      }, 201);
+    }
+
+    return json({ error: "method_not_allowed" }, 405, { Allow: "GET, POST" });
+  }
+
   if (isAnnotationsRoot) {
     if (request.method === "GET") {
       const { results } = await env.DB.prepare(
-        `SELECT id, title, target, category, status, change_date, notes, created_at, updated_at
+        `SELECT id, title, target, category, status, change_date, notes, opportunity_id, opportunity_type, target_kind, source_property, baseline_json, created_at, updated_at
            FROM seo_annotations
           WHERE workspace_id = ?
           ORDER BY change_date DESC, created_at DESC
@@ -680,13 +825,53 @@ export async function handleWorkspaceToolsRequest(request, env) {
       if (!target) return json({ error: "target_required" }, 400);
       if (!changeDate) return json({ error: "invalid_change_date" }, 400);
 
+      const rawOpportunityId = parsed.data?.opportunityId;
+      let opportunityId = null;
+      let opportunityType = null;
+      let targetKind = null;
+      let sourceProperty = null;
+      let baseline = null;
+
+      if (rawOpportunityId !== undefined && rawOpportunityId !== null && rawOpportunityId !== "") {
+        opportunityId = String(rawOpportunityId).trim().slice(0, 1200);
+        opportunityType = ALLOWED_OPPORTUNITY_TYPES.has(parsed.data?.opportunityType) ? parsed.data.opportunityType : null;
+        targetKind = parsed.data?.targetKind === "query" || parsed.data?.targetKind === "page" ? parsed.data.targetKind : null;
+        sourceProperty = String(parsed.data?.sourceProperty || "").trim().slice(0, 2048);
+        const baselineInput = parsed.data?.baseline;
+        const baselineRange = {
+          startDate: validDate(baselineInput?.rangeStart),
+          endDate: validDate(baselineInput?.rangeEnd),
+        };
+        const baselineMetrics = sanitizeActionMetrics(baselineInput);
+        const expectedKind = opportunityType === "page_visibility" ? "page" : "query";
+        const idPrefix = opportunityType === "page_visibility"
+          ? "page-position:"
+          : opportunityType === "ctr_review" ? "query-ctr:" : "query-position:";
+        const baselineWindow = validateSeoActionBaseline({ changeDate, range: baselineRange });
+
+        if (!opportunityId || !opportunityType || !targetKind || targetKind !== expectedKind
+          || !sourceProperty || !baselineMetrics || !baselineWindow.valid
+          || opportunityId !== `${idPrefix}${target}`) {
+          return json({ error: "invalid_opportunity_action_context" }, 400);
+        }
+        baseline = {
+          rangeStart: baselineRange.startDate,
+          rangeEnd: baselineRange.endDate,
+          ...baselineMetrics,
+        };
+      }
+
       const id = `ann_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
       const nowIso = new Date().toISOString();
       await env.DB.prepare(
         `INSERT INTO seo_annotations
-           (id, workspace_id, title, target, category, status, change_date, notes, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(id, workspaceId, title, target, category, status, changeDate, notes, userId, nowIso, nowIso).run();
+           (id, workspace_id, title, target, category, status, change_date, notes, opportunity_id, opportunity_type, target_kind, source_property, baseline_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        id, workspaceId, title, target, category, status, changeDate, notes,
+        opportunityId, opportunityType, targetKind, sourceProperty, JSON.stringify(baseline || {}),
+        userId, nowIso, nowIso,
+      ).run();
 
       return json({
         annotation: serializeAnnotation({
@@ -697,6 +882,11 @@ export async function handleWorkspaceToolsRequest(request, env) {
           status,
           change_date: changeDate,
           notes,
+          opportunity_id: opportunityId,
+          opportunity_type: opportunityType,
+          target_kind: targetKind,
+          source_property: sourceProperty,
+          baseline_json: JSON.stringify(baseline || {}),
           created_at: nowIso,
           updated_at: nowIso,
         }),
@@ -712,7 +902,7 @@ export async function handleWorkspaceToolsRequest(request, env) {
     if (parsed.error) return parsed.error;
 
     const existing = await env.DB.prepare(
-      `SELECT id, title, target, category, status, change_date, notes, created_at, updated_at
+      `SELECT id, title, target, category, status, change_date, notes, opportunity_id, opportunity_type, target_kind, source_property, baseline_json, created_at, updated_at
          FROM seo_annotations
         WHERE id = ? AND workspace_id = ?
         LIMIT 1`,
@@ -741,6 +931,23 @@ export async function handleWorkspaceToolsRequest(request, env) {
     if (!nextTitle) return json({ error: "title_required" }, 400);
     if (!nextTarget) return json({ error: "target_required" }, 400);
     if (!nextChangeDate) return json({ error: "invalid_change_date" }, 400);
+    if (existing.opportunity_id && nextTarget !== existing.target) {
+      return json({ error: "linked_opportunity_target_locked" }, 409);
+    }
+    if (existing.opportunity_id && nextChangeDate !== existing.change_date) {
+      const baseline = parseStoredJson(existing.baseline_json, {});
+      const baselineWindow = validateSeoActionBaseline({
+        changeDate: nextChangeDate,
+        range: { startDate: baseline.rangeStart, endDate: baseline.rangeEnd },
+      });
+      if (!baselineWindow.valid) return json({ error: "change_date_invalidates_baseline" }, 400);
+      const conflictingMeasurement = await env.DB.prepare(
+        `SELECT id FROM seo_annotation_measurements
+          WHERE annotation_id = ? AND range_start <= ?
+          LIMIT 1`,
+      ).bind(annotationId, nextChangeDate).first();
+      if (conflictingMeasurement) return json({ error: "change_date_invalidates_measurements" }, 409);
+    }
 
     const nowIso = new Date().toISOString();
     await env.DB.prepare(
