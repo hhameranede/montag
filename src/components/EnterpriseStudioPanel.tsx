@@ -399,7 +399,7 @@ export function EnterpriseStudioPanel({
             { id: "growth", label: "Clustering & ROI" },
             { id: "radar", label: "Update Radar & OKR" },
             { id: "technical", label: "Crawler, Watchdog & Schema" },
-            { id: "agency", label: "Portals & Sheets" },
+            
           ].map((item) => (
             <button
               key={item.id}

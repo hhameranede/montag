@@ -13,7 +13,7 @@ export function OnboardingWizard({
   onNavigateTab,
 }: {
   isSandbox?: boolean;
-  onNavigateTab?: (tab: "csv" | "enterprise" | "mcp") => void;
+  onNavigateTab?: (tab: "csv" | "enterprise" | "ops") => void;
 }) {
   const [state, setState] = useState<OnboardingState>({
     brandTermsDone: isSandbox,
@@ -62,10 +62,10 @@ export function OnboardingWizard({
     },
     {
       key: "alertRuleDone" as const,
-      title: "Configure MCP / AI or Slack alerts",
-      hint: "Automate digests, watchdogs & AI agent control",
+      title: "Set up scheduled reports",
+      hint: "Choose a recurring reporting cadence for your workspace",
       done: state.alertRuleDone,
-      action: () => onNavigateTab?.("mcp"),
+      action: () => onNavigateTab?.("ops"),
     },
   ];
 
