@@ -294,13 +294,13 @@ type DrawerContent =
 const DEFAULT_PLAN: PlanEntitlements = {
   key: "free",
   name: "Free",
-  maxReportDays: 28,
+  maxReportDays: 487,
   limits: { queryRows: 25, pageRows: 100, queryPageRows: 0, reportsPerMonth: 30, urlInspectionsPerMonth: 0, sitemapAuditsPerMonth: 0 },
   features: { seoOpportunities: true, keywordCannibalization: false, contentDecay: false, queryDecay: false, csvExport: false, urlInspection: false, bulkUrlInspection: false, searchIntent: false, countryDeviceBreakdown: false, technicalSeoAudit: false },
 };
 const PLAN_CARDS = [
-  { key: "free", name: "Free", range: "28 days", monthlyPrice: "$0", annualPrice: "$0", annualEquivalent: "$0", rows: "25 queries · 100 pages", reports: "30 report refreshes / month", features: "SEO opportunities and core Search Console + GA4 overview" },
-  { key: "developer", name: "Developer", range: "90 days", monthlyPrice: "$9.99", annualPrice: "$99", annualEquivalent: "$8.25", rows: "1,000 query and page rows", reports: "300 reports · 25 URL inspections · 5 technical audits / month", features: "Cannibalization, content/query decline, sitemap health audit and CSV exports" },
+  { key: "free", name: "Free", range: "16 months", monthlyPrice: "$0", annualPrice: "$0", annualEquivalent: "$0", rows: "25 queries · 100 pages", reports: "30 report refreshes / month", features: "SEO opportunities and core Search Console + GA4 overview" },
+  { key: "developer", name: "Developer", range: "16 months", monthlyPrice: "$9.99", annualPrice: "$99", annualEquivalent: "$8.25", rows: "1,000 query and page rows", reports: "300 reports · 25 URL inspections · 5 technical audits / month", features: "Cannibalization, content/query decline, sitemap health audit and CSV exports" },
   { key: "pro", name: "Pro", range: "16 months", monthlyPrice: "$19.99", annualPrice: "$199", annualEquivalent: "$16.58", rows: "Up to 25,000 rows", reports: "2,000 reports · 500 URL inspections · 30 technical audits / month", features: "Everything in Developer plus 20-URL audits, bulk URL Inspection, Search Intent and country/device analysis" },
 ] as const;
 
@@ -1842,10 +1842,10 @@ export default function AuthPage() {
                     <select id="report-window" aria-label="Reporting period" value={reportWindow} onChange={(event) => { setReportWindow(event.target.value); setReport(null); }}>
                       <option value="7">7 days</option>
                       <option value="28">28 days</option>
-                      <option value="90" disabled={activePlan.maxReportDays < 90}>90 days · Dev</option>
-                      <option value="180" disabled={activePlan.maxReportDays < 180}>180 days · Pro</option>
-                      <option value="365" disabled={activePlan.maxReportDays < 365}>365 days · Pro</option>
-                      <option value="487" disabled={activePlan.maxReportDays < 487}>16 months · Pro</option>
+                      <option value="90">90 days</option>
+                      <option value="180">180 days</option>
+                      <option value="365">365 days</option>
+                      <option value="487">16 months</option>
                     </select>
                     <ChevronDownIcon className="select-chevron" />
                   </div>
