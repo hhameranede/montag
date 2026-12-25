@@ -21,6 +21,7 @@ export function validateSeoActionBaseline(args: {
 export function validateSeoActionAfterWindow(args: {
   changeDate: string;
   range: { startDate: string; endDate: string };
+  baselineRange: { startDate: string; endDate: string };
   sourceProperty: string;
   currentProperty: string;
   now?: Date;
