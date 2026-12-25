@@ -84,7 +84,7 @@ export function ReportsSharePanel({
         {!hasReport ? (
           <div className="annotation-empty">
             <AlertTriangleIcon />
-            <p>Load a live Search Console + GA4 report from the Overview tab first, then come back here to print as PDF or create a client share link.</p>
+            <p>Your workspace report loads automatically after Google setup. Once it is ready, you can print a PDF or create a read-only share link here.</p>
           </div>
         ) : (
           <form className="annotation-form" onSubmit={handleSubmit}>
