@@ -1,4 +1,5 @@
 import test from "node:test";
+import worker from "../worker.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -470,4 +471,82 @@ test("billing API verifies Paddle signatures and grants plans only from mapped s
   }), webhookEnv);
   assert.equal(canceled.status, 200);
   assert.equal(db.sqlite.prepare("SELECT plan FROM users WHERE id = 'usr_bill'").get().plan, "free");
+});
+
+
+test("Worker Paddle webhook route rejects invalid signatures before writes and accepts a signed event once", async () => {
+  const secret = "pdl_ntfset_isolated_worker_test_secret";
+  const db = createTestDb();
+  const webhookEnv = {
+    DB: db.DB,
+    PADDLE_WEBHOOK_SECRET: secret,
+    PADDLE_PRICE_DEVELOPER_MONTHLY: "pri_developer_monthly_test",
+    PADDLE_PRICE_DEVELOPER_ANNUAL: "pri_developer_annual_test",
+    PADDLE_PRICE_PRO_MONTHLY: "pri_pro_monthly_test",
+    PADDLE_PRICE_PRO_ANNUAL: "pri_pro_annual_test",
+  };
+
+  await seedUserWithSession(db, {
+    userId: "usr_worker_webhook",
+    email: "worker-webhook@orgarank.test",
+    name: "Webhook Test User",
+    workspaceId: "ws_worker_webhook",
+    role: "owner",
+    token: "tok_worker_webhook_test",
+  });
+
+  const eventBody = JSON.stringify({
+    event_id: "evt_worker_webhook_signed_001",
+    event_type: "subscription.activated",
+    occurred_at: new Date().toISOString(),
+    data: {
+      id: "sub_worker_webhook_signed_001",
+      status: "active",
+      customer_id: "ctm_worker_webhook_test",
+      custom_data: { orgarank_user_id: "usr_worker_webhook" },
+      items: [{ price: { id: "pri_developer_monthly_test" } }],
+    },
+  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const validSignature = await signPaddlePayload(eventBody, secret, timestamp);
+  const staleSignature = await signPaddlePayload(eventBody, secret, timestamp - 6);
+  const tamperedBody = eventBody + " ";
+
+  const sendWebhook = (body, signature) => worker.fetch(new Request("https://orgarank.test/api/billing/webhook", {
+    method: "POST",
+    headers: signature ? { "Paddle-Signature": signature, "Content-Type": "application/json" } : { "Content-Type": "application/json" },
+    body,
+  }), webhookEnv);
+
+  const missingSignature = await sendWebhook(eventBody, "");
+  assert.equal(missingSignature.status, 400);
+  assert.deepEqual(await missingSignature.json(), { error: "invalid_signature" });
+  assert.equal(missingSignature.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(missingSignature.headers.get("Strict-Transport-Security"), "max-age=31536000; includeSubDomains; preload");
+
+  const tamperedPayload = await sendWebhook(tamperedBody, validSignature);
+  assert.equal(tamperedPayload.status, 400);
+  assert.deepEqual(await tamperedPayload.json(), { error: "invalid_signature" });
+
+  const stalePayload = await sendWebhook(eventBody, staleSignature);
+  assert.equal(stalePayload.status, 400);
+  assert.deepEqual(await stalePayload.json(), { error: "invalid_signature" });
+
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM billing_events").get().count, 0);
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM paddle_subscriptions").get().count, 0);
+  assert.equal(db.sqlite.prepare("SELECT plan FROM users WHERE id = 'usr_worker_webhook'").get().plan, "free");
+
+  const accepted = await sendWebhook(eventBody, validSignature);
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { received: true });
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM billing_events").get().count, 1);
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM paddle_subscriptions").get().count, 1);
+  assert.equal(db.sqlite.prepare("SELECT plan FROM users WHERE id = 'usr_worker_webhook'").get().plan, "developer");
+  assert.equal(db.sqlite.prepare("SELECT status FROM paddle_subscriptions WHERE subscription_id = 'sub_worker_webhook_signed_001'").get().status, "active");
+
+  const duplicate = await sendWebhook(eventBody, validSignature);
+  assert.equal(duplicate.status, 200);
+  assert.deepEqual(await duplicate.json(), { received: true, duplicate: true });
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM billing_events").get().count, 1);
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM paddle_subscriptions").get().count, 1);
 });
