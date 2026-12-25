@@ -100,6 +100,7 @@ import {
 } from "./Phase6Visuals";
 import { StrategyLabPanel } from "./StrategyLabPanel";
 import { TRANSLATIONS } from "../lib/i18n";
+import { clearPlanIntent, normalizePlanIntent, rememberPlanIntentFromSearch } from "../lib/plan-intent.js";
 import {
   buildPrioritizedActionPlan,
   type WatchlistKind,
@@ -428,6 +429,7 @@ export default function AuthPage() {
   } | null>(null);
   const [billingNotice, setBillingNotice] = useState("");
   const [billingPeriod, setBillingPeriod] = useState<"monthly" | "annual">("monthly");
+  const [requestedPlan, setRequestedPlan] = useState<"developer" | "pro" | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
@@ -537,6 +539,26 @@ export default function AuthPage() {
   const params = new URLSearchParams(window.location.search);
   const error = params.get("error");
   const googleNotice = params.get("google");
+
+  useEffect(() => {
+    try {
+      const pending = rememberPlanIntentFromSearch(window.location.search, window.sessionStorage);
+      if (pending) setRequestedPlan(pending);
+    } catch {
+      const requested = normalizePlanIntent(new URLSearchParams(window.location.search).get("plan"));
+      if (requested) setRequestedPlan(requested);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!auth?.authenticated || !requestedPlan) return;
+    setActiveSection("account");
+    try {
+      clearPlanIntent(window.sessionStorage);
+    } catch {
+      // The in-memory selection still takes the user to Plan & Account.
+    }
+  }, [auth?.authenticated, requestedPlan]);
 
   function pushToast(text: string, tone: ToastMessage["tone"] = "success") {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -1190,6 +1212,14 @@ export default function AuthPage() {
       if (!response.ok || !value.url) {
         setBillingNotice(value.message || (value.error === "billing_not_configured" ? "Paddle billing is not configured on this server yet." : "Could not start checkout."));
         return;
+      }
+      if (requestedPlan === plan) {
+        setRequestedPlan(null);
+        try {
+          clearPlanIntent(window.sessionStorage);
+        } catch {
+          // Ignore unavailable session storage after checkout has been created.
+        }
       }
       window.location.assign(value.url);
     } catch {
@@ -2801,6 +2831,16 @@ export default function AuthPage() {
             {/* Plan & Account */}
             {activeSection === "account" && (
               <div className="app-section-stack">
+                {requestedPlan && (
+                  <p className="account-retention-note auth-inline-alert app-notice" role="status">
+                    <InfoIcon />
+                    <span>
+                      {activePlan.key === requestedPlan
+                        ? `You selected the ${requestedPlan === "developer" ? "Developer" : "Pro"} plan, which is already your current plan.`
+                        : `You selected the ${requestedPlan === "developer" ? "Developer" : "Pro"} plan before signing in. Continue with the highlighted plan below.`}
+                    </span>
+                  </p>
+                )}
                 <section className="plan-overview" style={{ margin: 0 }} aria-labelledby="plan-overview-title">
                   <div className="plan-overview-heading">
                     <div>
@@ -2833,9 +2873,9 @@ export default function AuthPage() {
                   </div>
                   <div className="plan-comparison-grid">
                     {PLAN_CARDS.map((tier) => (
-                      <article className={`plan-tier-card ${activePlan.key === tier.key ? "is-current" : ""}`} key={tier.key}>
+                      <article className={`plan-tier-card ${activePlan.key === tier.key ? "is-current" : ""} ${requestedPlan === tier.key ? "is-selected" : ""}`} key={tier.key}>
                         <div>
-                          <b>{tier.name}</b>
+                          <b>{tier.name}{requestedPlan === tier.key ? " · Selected" : ""}</b>
                           {activePlan.key === tier.key && <span>Active</span>}
                         </div>
                         <strong>{tier.monthlyPrice && (billingPeriod === "annual" ? tier.annualPrice : tier.monthlyPrice)}{tier.key === "free" ? "" : billingPeriod === "annual" ? " / year" : " / month"}</strong>
@@ -2849,9 +2889,10 @@ export default function AuthPage() {
                             <button
                               type="button"
                               className="auth-secondary"
+                              disabled={billingStatus?.configured === false}
                               onClick={() => startCheckout(tier.key, billingPeriod)}
                             >
-                              <span>{billingStatus?.configured ? `Upgrade to ${tier.name}` : `Checkout (${tier.name})`}</span>
+                              <span>{billingStatus?.configured === false ? "Temporarily unavailable" : requestedPlan === tier.key ? `Continue with ${tier.name}` : billingStatus?.configured ? `Upgrade to ${tier.name}` : `Checkout (${tier.name})`}</span>
                             </button>
                           </div>
                         )}
@@ -2866,8 +2907,8 @@ export default function AuthPage() {
                   )}
                   <small className="plan-provisioning-note">
                     {billingStatus?.configured
-                      ? "Subscriptions are processed securely via Paddle Checkout and activated automatically after verified webhook confirmation."
-                      : "Paddle billing is not configured on this environment yet. Configure the four monthly/annual Paddle price IDs, PADDLE_API_KEY, and PADDLE_WEBHOOK_SECRET to enable upgrades."}
+                      ? "Subscriptions are processed securely and activated automatically after payment verification."
+                      : "Paid plan checkout is temporarily unavailable. Please contact support if you need assistance."}
                   </small>
                 </section>
 
@@ -3238,6 +3279,12 @@ export default function AuthPage() {
             </div>
             <h1 id="auth-title">{t.authTitle}</h1>
             <p className="auth-description">{t.authDesc}</p>
+            {requestedPlan && (
+              <p className="account-retention-note auth-inline-alert app-notice" role="status">
+                <InfoIcon />
+                <span>You selected the {requestedPlan === "developer" ? "Developer" : "Pro"} plan. Sign in and we’ll take you to Plan &amp; Account to continue.</span>
+              </p>
+            )}
             {error && (
               <div className="auth-message auth-inline-alert" role="alert">
                 <AlertTriangleIcon />
