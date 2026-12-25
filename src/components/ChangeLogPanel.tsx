@@ -487,9 +487,9 @@ export function ChangeLogPanel({
                   {item.notes && <p className="annotation-notes">{item.notes}</p>}
 
                   {impact.status === "ready" && impact.before && impact.after && impact.delta ? (
-                    <div className="annotation-impact-heading">Sitewide context (not target-level attribution)</div>
-                    <div className="annotation-impact-grid">
-                    <div className="annotation-impact-grid">
+                    <>
+                      <div className="annotation-impact-heading">Sitewide context (not target-level attribution)</div>
+                      <div className="annotation-impact-grid">
                       <div>
                         <small>Before ({impact.windowDays}d)</small>
                         <b>{impact.before.clicks.toLocaleString()} clicks</b>
@@ -517,7 +517,8 @@ export function ChangeLogPanel({
                           {impact.delta.ctrPoints.toFixed(2)} pts CTR
                         </span>
                       </div>
-                    </div>
+                      </div>
+                    </>
                   ) : (
                     <div className="annotation-impact-note">
                       {impact.status === "pending_after"
