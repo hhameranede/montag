@@ -304,7 +304,7 @@ export const signalExplorerItems: SignalExplorerItem[] = [
 ];
 
 export const pricingMatrixRows = [
-  { label: "Max reporting window", free: "28 days", developer: "90 days", pro: "16 months" },
+  { label: "Max reporting window", free: "16 months", developer: "16 months", pro: "16 months" },
   { label: "Query rows / report", free: "25", developer: "1,000", pro: "25,000" },
   { label: "Page rows / report", free: "100", developer: "1,000", pro: "25,000" },
   { label: "Query-to-page overlap rows", free: "—", developer: "5,000", pro: "25,000" },
