@@ -70,6 +70,7 @@ export function validateSeoActionBaseline({ changeDate, range } = {}) {
 export function validateSeoActionAfterWindow({
   changeDate,
   range,
+  baselineRange,
   sourceProperty,
   currentProperty,
   now = new Date(),
@@ -85,6 +86,12 @@ export function validateSeoActionAfterWindow({
   }
   const days = Math.floor((Date.parse(range.endDate + "T00:00:00Z") - Date.parse(range.startDate + "T00:00:00Z")) / DAY_MS) + 1;
   if (days < MIN_AFTER_DAYS) return { eligible: false, reason: "after_window_too_short" };
+  if (!validDate(baselineRange?.startDate) || !validDate(baselineRange?.endDate)
+    || baselineRange.startDate > baselineRange.endDate) {
+    return { eligible: false, reason: "invalid_baseline_window" };
+  }
+  const baselineDays = Math.floor((Date.parse(baselineRange.endDate + "T00:00:00Z") - Date.parse(baselineRange.startDate + "T00:00:00Z")) / DAY_MS) + 1;
+  if (days !== baselineDays) return { eligible: false, reason: "measurement_window_length_mismatch" };
 
   const today = new Date(now);
   if (!Number.isFinite(today.getTime())) return { eligible: false, reason: "invalid_current_date" };
