@@ -846,6 +846,14 @@ export default function AuthPage() {
       property: selectedAnalytics,
       ...range,
     });
+    const cachedReport = reportCacheRef.current.get(requestKey);
+    if (cachedReport) {
+      setReport(cachedReport);
+      setLoadedReportKey(requestKey);
+      setReportError("");
+      return;
+    }
+
     const shouldLoad = shouldAutoGenerateGoogleReport({
       authenticated: Boolean(auth?.authenticated),
       googleStatus,
@@ -860,14 +868,6 @@ export default function AuthPage() {
       loading: loadingReport,
     });
     if (!shouldLoad) return;
-
-    const cachedReport = reportCacheRef.current.get(requestKey);
-    if (cachedReport) {
-      setReport(cachedReport);
-      setLoadedReportKey(requestKey);
-      setReportError("");
-      return;
-    }
 
     lastAutoReportKeyRef.current = requestKey;
     void loadReport();
@@ -2139,7 +2139,7 @@ export default function AuthPage() {
                   </>
                 ) : (
                   <>
-                    {(!selectedSite || !selectedAnalytics) ? (
+                    {!canLoadReport ? (
                       <>
                         <b>Select the properties for this report</b>
                         <p>
