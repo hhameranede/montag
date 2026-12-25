@@ -2,7 +2,7 @@ const PLAN_DEFINITIONS = {
   free: {
     key: "free",
     name: "Free",
-    maxReportDays: 28,
+    maxReportDays: 487,
     queryRows: 25,
     pageRows: 100,
     queryPageRows: 0,
@@ -25,7 +25,7 @@ const PLAN_DEFINITIONS = {
   developer: {
     key: "developer",
     name: "Developer",
-    maxReportDays: 90,
+    maxReportDays: 487,
     queryRows: 1000,
     pageRows: 1000,
     queryPageRows: 5000,
