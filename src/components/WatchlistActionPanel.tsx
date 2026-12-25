@@ -140,7 +140,7 @@ export function WatchlistActionPanel({
         {!hasReport ? (
           <div className="annotation-empty">
             <EmptyStateIllustration variant="watchlist" />
-            <p>Load a live Search Console + GA4 report from Overview to synthesize your prioritized SEO action plan.</p>
+            <p>Your prioritized action plan appears automatically once your connected Google properties are ready. Return to Overview to review your selected sources.</p>
           </div>
         ) : !visiblePlan.length ? (
           <p className="inline-loading">No action items match the selected filter.</p>
