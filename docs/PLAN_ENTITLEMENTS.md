@@ -18,7 +18,7 @@ This document describes the server-enforced Free, Developer and Pro capability t
 
 | Capability | Free | Developer | Pro |
 |---|---:|---:|---:|
-| Maximum report window | 28 days | 90 days | 487 days (approximately 16 months) |
+| Maximum report window | 487 days (up to 16 months) | 487 days (up to 16 months) | 487 days (up to 16 months) |
 | Search query rows returned to the app | 25 | 1,000 | 25,000 |
 | Page rows returned to the app | 100 | 1,000 | 25,000 |
 | Query-to-page rows used for overlap analysis | Not available | 5,000 | 25,000 |
@@ -65,5 +65,6 @@ Migration 0005 must be applied to the correct D1 database before deploying a Wor
 
 - Search intent grouping is transparent keyword-rule classification, not a machine-learning model or a definitive statement of user intent.
 - Country/device segments use the connected account's own Search Console data.
-- The 487-day Pro window is a product cap intended to fit within Google's roughly 16-month Search Console data availability; Google may return less data.
+- All plans share the same 487-day maximum report window so users can inspect the full historical period Google Search Console makes available. Google may return less data depending on property and data availability.
+- Paid plans monetize higher row limits, monthly refresh allowances, and advanced diagnostics—not access to basic historical date ranges.
 - Client-side CSV buttons are convenience UI. The server-side row limits and feature gates are the actual enforcement boundary.
