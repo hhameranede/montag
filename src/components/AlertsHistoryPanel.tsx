@@ -95,7 +95,7 @@ export function AlertsHistoryPanel({
             <span>
               {hasReport
                 ? `Evaluated ${evaluatedDays} daily windows against your rolling 7-day median baseline.`
-                : "Load a live report from Overview to scan daily clicks, impressions, and GA4 sessions."}
+                : "Daily Search Console + GA4 alerts appear automatically when your Google properties are ready."}
             </span>
           </div>
           <div className="trend-metric-switch" role="group" aria-label="Filter anomaly alerts">
@@ -108,7 +108,7 @@ export function AlertsHistoryPanel({
         {!hasReport ? (
           <div className="annotation-empty">
             <EmptyStateIllustration variant="alerts" />
-            <p>Load a live Search Console + GA4 report from the Overview tab to surface daily drops, spikes, and recommended checks.</p>
+            <p>Your live report loads automatically after Google is connected and the matching properties are selected. Return to Overview to change those selections.</p>
           </div>
         ) : !visibleAnomalies.length ? (
           <div className="annotation-empty">
