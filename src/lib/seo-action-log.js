@@ -4,7 +4,7 @@ const MIN_AFTER_DAYS = 3;
 
 function validDate(value) {
   if (typeof value !== "string" || !DATE_ONLY.test(value)) return false;
-  const time = Date.parse(\`\${value}T00:00:00Z\`);
+  const time = Date.parse(value + "T00:00:00Z");
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
@@ -62,7 +62,7 @@ export function validateSeoActionBaseline({ changeDate, range } = {}) {
   if (range.startDate > range.endDate || range.endDate >= changeDate) {
     return { valid: false, reason: "baseline_must_end_before_change" };
   }
-  const days = Math.floor((Date.parse(\`\${range.endDate}T00:00:00Z\`) - Date.parse(\`\${range.startDate}T00:00:00Z\`)) / DAY_MS) + 1;
+  const days = Math.floor((Date.parse(range.endDate + "T00:00:00Z") - Date.parse(range.startDate + "T00:00:00Z")) / DAY_MS) + 1;
   if (days < MIN_AFTER_DAYS) return { valid: false, reason: "baseline_window_too_short" };
   return { valid: true };
 }
@@ -83,7 +83,7 @@ export function validateSeoActionAfterWindow({
   if (range.startDate > range.endDate || range.startDate <= changeDate) {
     return { eligible: false, reason: "after_window_must_start_after_change" };
   }
-  const days = Math.floor((Date.parse(\`\${range.endDate}T00:00:00Z\`) - Date.parse(\`\${range.startDate}T00:00:00Z\`)) / DAY_MS) + 1;
+  const days = Math.floor((Date.parse(range.endDate + "T00:00:00Z") - Date.parse(range.startDate + "T00:00:00Z")) / DAY_MS) + 1;
   if (days < MIN_AFTER_DAYS) return { eligible: false, reason: "after_window_too_short" };
 
   const today = new Date(now);
