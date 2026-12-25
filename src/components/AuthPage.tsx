@@ -45,7 +45,6 @@ import {
   TrashIcon,
   TrendingDownIcon,
   UnlinkIcon,
-  UsersIcon,
 } from "./Brand";
 import {
   ChangeLogPanel,
@@ -340,7 +339,6 @@ const WORKSPACE_NAV_GROUPS: Array<{
   {
     label: "Workspace",
     items: [
-      { id: "agency", label: "Agency hub", icon: UsersIcon },
       { id: "account", label: "Plan & account", icon: CreditCardIcon },
     ],
   },
