@@ -1,10 +1,10 @@
-const DATE_ONLY = /^\\d{4}-\\d{2}-\\d{2}$/;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
 const MIN_AFTER_DAYS = 3;
 
 function validDate(value) {
   if (typeof value !== "string" || !DATE_ONLY.test(value)) return false;
-  const time = Date.parse(`${value}T00:00:00Z`);
+  const time = Date.parse(\`\${value}T00:00:00Z\`);
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
@@ -13,7 +13,7 @@ export function normalizeSeoTarget(kind, value) {
   if (!raw) return "";
 
   if (kind === "query") {
-    return raw.toLowerCase().replace(/\\s+/g, " ");
+    return raw.toLowerCase().replace(/\s+/g, " ");
   }
 
   if (kind !== "page") return "";
@@ -22,8 +22,8 @@ export function normalizeSeoTarget(kind, value) {
     const url = new URL(raw);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return "";
     url.hash = "";
-    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\\/+$/, "");
-    return url.toString().replace(/\\/$/, url.pathname === "/" ? "/" : "");
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
+    return url.toString().replace(/\/$/, url.pathname === "/" ? "/" : "");
   } catch {
     return "";
   }
@@ -52,12 +52,7 @@ export function findSeoTargetMetrics({ kind, target, queries = [], pages = [] } 
     return null;
   }
 
-  return {
-    clicks,
-    impressions,
-    ctr,
-    position,
-  };
+  return { clicks, impressions, ctr, position };
 }
 
 export function validateSeoActionBaseline({ changeDate, range } = {}) {
@@ -67,7 +62,7 @@ export function validateSeoActionBaseline({ changeDate, range } = {}) {
   if (range.startDate > range.endDate || range.endDate >= changeDate) {
     return { valid: false, reason: "baseline_must_end_before_change" };
   }
-  const days = Math.floor((Date.parse(`${range.endDate}T00:00:00Z`) - Date.parse(`${range.startDate}T00:00:00Z`)) / DAY_MS) + 1;
+  const days = Math.floor((Date.parse(\`\${range.endDate}T00:00:00Z\`) - Date.parse(\`\${range.startDate}T00:00:00Z\`)) / DAY_MS) + 1;
   if (days < MIN_AFTER_DAYS) return { valid: false, reason: "baseline_window_too_short" };
   return { valid: true };
 }
@@ -88,7 +83,7 @@ export function validateSeoActionAfterWindow({
   if (range.startDate > range.endDate || range.startDate <= changeDate) {
     return { eligible: false, reason: "after_window_must_start_after_change" };
   }
-  const days = Math.floor((Date.parse(`${range.endDate}T00:00:00Z`) - Date.parse(`${range.startDate}T00:00:00Z`)) / DAY_MS) + 1;
+  const days = Math.floor((Date.parse(\`\${range.endDate}T00:00:00Z\`) - Date.parse(\`\${range.startDate}T00:00:00Z\`)) / DAY_MS) + 1;
   if (days < MIN_AFTER_DAYS) return { eligible: false, reason: "after_window_too_short" };
 
   const today = new Date(now);
@@ -105,7 +100,7 @@ export function validateSeoActionAfterWindow({
 export function calculateSeoActionDelta(baseline, after) {
   if (!baseline || !after) return null;
   const keys = ["clicks", "impressions", "ctr", "position"];
-  if (![...keys].every((key) => Number.isFinite(Number(baseline[key])) && Number.isFinite(Number(after[key])))) {
+  if (!keys.every((key) => Number.isFinite(Number(baseline[key])) && Number.isFinite(Number(after[key])))) {
     return null;
   }
   const clicksDelta = Number(after.clicks) - Number(baseline.clicks);
