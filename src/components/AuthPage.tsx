@@ -859,6 +859,7 @@ export default function AuthPage() {
           measurement_property_mismatch: "Select the same Search Console property used for the baseline.",
           measurement_window_not_complete: "Choose at least three fully completed days after the change date.",
           measurement_must_start_after_change: "The after window must start strictly after the change date.",
+          measurement_window_length_mismatch: "Use the same number of days as the baseline period so the comparison stays fair.",
           measurement_limit_reached: "This action has reached its measurement history limit.",
         };
         throw new Error(messages[value.error || ""] || "Could not capture this after snapshot.");
