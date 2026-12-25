@@ -2889,9 +2889,10 @@ export default function AuthPage() {
                             <button
                               type="button"
                               className="auth-secondary"
+                              disabled={billingStatus?.configured === false}
                               onClick={() => startCheckout(tier.key, billingPeriod)}
                             >
-                              <span>{requestedPlan === tier.key ? `Continue with ${tier.name}` : billingStatus?.configured ? `Upgrade to ${tier.name}` : `Checkout (${tier.name})`}</span>
+                              <span>{billingStatus?.configured === false ? "Temporarily unavailable" : requestedPlan === tier.key ? `Continue with ${tier.name}` : billingStatus?.configured ? `Upgrade to ${tier.name}` : `Checkout (${tier.name})`}</span>
                             </button>
                           </div>
                         )}
@@ -2906,8 +2907,8 @@ export default function AuthPage() {
                   )}
                   <small className="plan-provisioning-note">
                     {billingStatus?.configured
-                      ? "Subscriptions are processed securely via Paddle Checkout and activated automatically after verified webhook confirmation."
-                      : "Paddle billing is not configured on this environment yet. Configure the four monthly/annual Paddle price IDs, PADDLE_API_KEY, and PADDLE_WEBHOOK_SECRET to enable upgrades."}
+                      ? "Subscriptions are processed securely and activated automatically after payment verification."
+                      : "Paid plan checkout is temporarily unavailable. Please contact support if you need assistance."}
                   </small>
                 </section>
 
